@@ -1,20 +1,28 @@
 #include <boost/beast/core.hpp>
 #include <boost/beast/http.hpp>
+#include <boost/beast/websocket.hpp>
 #include <boost/beast/version.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/config.hpp>
+#include <boost/asio/bind_executor.hpp>
+#include <boost/asio/dispatch.hpp>
+#include <boost/asio/signal_set.hpp>
+#include <boost/asio/strand.hpp>
+#include <boost/make_unique.hpp>
+#include <boost/optional.hpp>
+
+#include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
+#include <queue>
 #include <string>
 #include <thread>
+#include <vector>
 
-namespace beast = boost::beast;         // from <boost/beast.hpp>
-namespace http = beast::http;           // from <boost/beast/http.hpp>
-namespace net = boost::asio;            // from <boost/asio.hpp>
-using tcp = boost::asio::ip::tcp;       // from <boost/asio/ip/tcp.hpp>
-
-//------------------------------------------------------------------------------
+namespace beast = boost::beast;
+namespace http = beast::http;
+namespace net = boost::asio;
+using tcp = boost::asio::ip::tcp;
 
 // Return a reasonable mime type based on the extension of a file.
 beast::string_view
@@ -59,8 +67,8 @@ path_cat(
     beast::string_view base,
     beast::string_view path)
 {
-	if (base.empty())
-		return std::string(path);
+    if(base.empty())
+        return std::string(path);
     std::string result(base);
 #ifdef BOOST_MSVC
     char constexpr path_separator = '\\';
@@ -193,94 +201,321 @@ fail(beast::error_code ec, char const* what)
 }
 
 // Handles an HTTP server connection
-void
-do_session(
-    tcp::socket& socket,
-    std::shared_ptr<std::string const> const& doc_root)
+class http_session : public std::enable_shared_from_this<http_session>
 {
-    beast::error_code ec;
+    beast::tcp_stream stream_;
+    beast::flat_buffer buffer_;
+    std::shared_ptr<std::string const> doc_root_;
 
-    // This buffer is required to persist across reads
-    beast::flat_buffer buffer;
+    static constexpr std::size_t queue_limit = 8; // max responses
+    std::queue<http::message_generator> response_queue_;
 
-    for(;;)
+    // The parser is stored in an optional container so we can
+    // construct it from scratch it at the beginning of each new message.
+    boost::optional<http::request_parser<http::string_body>> parser_;
+
+public:
+    // Take ownership of the socket
+    http_session(
+        tcp::socket&& socket,
+        std::shared_ptr<std::string const> const& doc_root)
+        : stream_(std::move(socket))
+        , doc_root_(doc_root)
     {
-        // Read a request
-        http::request<http::string_body> req;
-        http::read(socket, buffer, req, ec);
+        static_assert(queue_limit > 0,
+                      "queue limit must be positive");
+    }
+
+    // Start the session
+    void
+    run()
+    {
+        // We need to be executing within a strand to perform async operations
+        // on the I/O objects in this session. Although not strictly necessary
+        // for single-threaded contexts, this example code is written to be
+        // thread-safe by default.
+        net::dispatch(
+            stream_.get_executor(),
+            beast::bind_front_handler(
+                &http_session::do_read,
+                this->shared_from_this()));
+    }
+
+private:
+    void
+    do_read()
+    {
+        // Construct a new parser for each message
+        parser_.emplace();
+
+        // Apply a reasonable limit to the allowed size
+        // of the body in bytes to prevent abuse.
+        parser_->body_limit(10000);
+
+        // Set the timeout.
+        stream_.expires_after(std::chrono::seconds(30));
+
+        // Read a request using the parser-oriented interface
+        http::async_read(
+            stream_,
+            buffer_,
+            *parser_,
+            beast::bind_front_handler(
+                &http_session::on_read,
+                shared_from_this()));
+    }
+
+    void
+    on_read(beast::error_code ec, std::size_t bytes_transferred)
+    {
+        boost::ignore_unused(bytes_transferred);
+
+        // This means they closed the connection
         if(ec == http::error::end_of_stream)
-            break;
+            return do_close();
+
         if(ec)
             return fail(ec, "read");
 
-        // Handle request
-        http::message_generator msg =
-            handle_request(*doc_root, std::move(req));
-
-        // Determine if we should close the connection
-        bool keep_alive = msg.keep_alive();
+        // See if it is a WebSocket Upgrade
+        if(websocket::is_upgrade(parser_->get()))
+        {
+            // Create a websocket session, transferring ownership
+            // of both the socket and the HTTP request.
+            std::make_shared<websocket_session>(
+                stream_.release_socket())->do_accept(parser_->release());
+            return;
+        }
 
         // Send the response
-        beast::write(socket, std::move(msg), ec);
+        queue_write(handle_request(*doc_root_, parser_->release()));
+
+        // If we aren't at the queue limit, try to pipeline another request
+        if (response_queue_.size() < queue_limit)
+            do_read();
+    }
+
+    void
+    queue_write(http::message_generator response)
+    {
+        // Allocate and store the work
+        response_queue_.push(std::move(response));
+
+        // If there was no previous work, start the write loop
+        if (response_queue_.size() == 1)
+            do_write();
+    }
+
+    // Called to start/continue the write-loop. Should not be called when
+    // write_loop is already active.
+    void
+    do_write()
+    {
+        if(! response_queue_.empty())
+        {
+            bool keep_alive = response_queue_.front().keep_alive();
+
+            beast::async_write(
+                stream_,
+                std::move(response_queue_.front()),
+                beast::bind_front_handler(
+                    &http_session::on_write,
+                    shared_from_this(),
+                    keep_alive));
+        }
+    }
+
+    void
+    on_write(
+        bool keep_alive,
+        beast::error_code ec,
+        std::size_t bytes_transferred)
+    {
+        boost::ignore_unused(bytes_transferred);
 
         if(ec)
             return fail(ec, "write");
+
         if(! keep_alive)
         {
             // This means we should close the connection, usually because
             // the response indicated the "Connection: close" semantic.
-            break;
+            return do_close();
         }
+
+        // Resume the read if it has been paused
+        if(response_queue_.size() == queue_limit)
+            do_read();
+
+        response_queue_.pop();
+
+        do_write();
     }
 
-    // Send a TCP shutdown
-    socket.shutdown(tcp::socket::shutdown_send, ec);
+    void
+    do_close()
+    {
+        // Send a TCP shutdown
+        beast::error_code ec;
+        stream_.socket().shutdown(tcp::socket::shutdown_send, ec);
 
-    // At this point the connection is closed gracefully
-}
+        // At this point the connection is closed gracefully
+    }
+};
 
 //------------------------------------------------------------------------------
 
-int main(int argc, char* argv[])
+// Accepts incoming connections and launches the sessions
+class listener : public std::enable_shared_from_this<listener>
 {
-    try
+    net::io_context& ioc_;
+    tcp::acceptor acceptor_;
+    std::shared_ptr<std::string const> doc_root_;
+
+public:
+    listener(
+        net::io_context& ioc,
+        tcp::endpoint endpoint,
+        std::shared_ptr<std::string const> const& doc_root)
+        : ioc_(ioc)
+        , acceptor_(net::make_strand(ioc))
+        , doc_root_(doc_root)
     {
-        // Check command line arguments.
-        if (argc != 4)
+        beast::error_code ec;
+
+        // Open the acceptor
+        acceptor_.open(endpoint.protocol(), ec);
+        if(ec)
         {
-            std::cerr <<
-                "Usage: http-server-sync <address> <port> <doc_root>\n" <<
-                "Example:\n" <<
-                "    http-server-sync 0.0.0.0 8080 .\n";
-            return EXIT_FAILURE;
+            fail(ec, "open");
+            return;
         }
-        auto const address = net::ip::make_address(argv[1]);
-        auto const port = static_cast<unsigned short>(std::atoi(argv[2]));
-        auto const doc_root = std::make_shared<std::string>(argv[3]);
 
-        // The io_context is required for all I/O
-        net::io_context ioc{1};
-
-        // The acceptor receives incoming connections
-        tcp::acceptor acceptor{ioc, {address, port}};
-        for(;;)
+        // Allow address reuse
+        acceptor_.set_option(net::socket_base::reuse_address(true), ec);
+        if(ec)
         {
-            // This will receive the new connection
-            tcp::socket socket{ioc};
+            fail(ec, "set_option");
+            return;
+        }
 
-            // Block until we get a connection
-            acceptor.accept(socket);
+        // Bind to the server address
+        acceptor_.bind(endpoint, ec);
+        if(ec)
+        {
+            fail(ec, "bind");
+            return;
+        }
 
-            // Launch the session, transferring ownership of the socket
-            std::thread{std::bind(
-                &do_session,
-                std::move(socket),
-                doc_root)}.detach();
+        // Start listening for connections
+        acceptor_.listen(
+            net::socket_base::max_listen_connections, ec);
+        if(ec)
+        {
+            fail(ec, "listen");
+            return;
         }
     }
-    catch (const std::exception& e)
+
+    // Start accepting incoming connections
+    void
+    run()
     {
-        std::cerr << "Error: " << e.what() << std::endl;
+        // We need to be executing within a strand to perform async operations
+        // on the I/O objects in this session. Although not strictly necessary
+        // for single-threaded contexts, this example code is written to be
+        // thread-safe by default.
+        net::dispatch(
+            acceptor_.get_executor(),
+            beast::bind_front_handler(
+                &listener::do_accept,
+                this->shared_from_this()));
+    }
+
+private:
+    void
+    do_accept()
+    {
+        // The new connection gets its own strand
+        acceptor_.async_accept(
+            net::make_strand(ioc_),
+            beast::bind_front_handler(
+                &listener::on_accept,
+                shared_from_this()));
+    }
+
+    void
+    on_accept(beast::error_code ec, tcp::socket socket)
+    {
+        if(ec)
+        {
+            fail(ec, "accept");
+        }
+        else
+        {
+            // Create the http session and run it
+            std::make_shared<http_session>(
+                std::move(socket),
+                doc_root_)->run();
+        }
+
+        // Accept another connection
+        do_accept();
+    }
+};
+
+//------------------------------------------------------------------------------
+
+int main(int argc, char* argv[]) {
+    if (argc != 5)
+    {
+        std::cerr <<
+            "Usage: advanced-server <address> <port> <doc_root> <threads>\n" <<
+            "Example:\n" <<
+            "    advanced-server 0.0.0.0 8080 . 1\n";
         return EXIT_FAILURE;
     }
+    auto const address = net::ip::make_address(argv[1]);
+    auto const port = static_cast<unsigned short>(std::atoi(argv[2]));
+    auto const doc_root = std::make_shared<std::string>(argv[3]);
+    auto const threads = std::max<int>(1, std::atoi(argv[4]));
+
+    // The io_context is required for all I/O
+    net::io_context ioc{threads};
+
+    // Create and launch a listening port
+    std::make_shared<listener>(
+        ioc,
+        tcp::endpoint{address, port},
+        doc_root)->run();
+
+    // Capture SIGINT and SIGTERM to perform a clean shutdown
+    net::signal_set signals(ioc, SIGINT, SIGTERM);
+    signals.async_wait(
+        [&](beast::error_code const&, int)
+        {
+            // Stop the `io_context`. This will cause `run()`
+            // to return immediately, eventually destroying the
+            // `io_context` and all of the sockets in it.
+            ioc.stop();
+        });
+
+    // Run the I/O service on the requested number of threads
+    std::vector<std::thread> v;
+    v.reserve(threads - 1);
+    for(auto i = threads - 1; i > 0; --i)
+        v.emplace_back(
+        [&ioc]
+        {
+            ioc.run();
+        });
+    ioc.run();
+
+    // (If we get here, it means we got a SIGINT or SIGTERM)
+
+    // Block until all the threads exit
+    for(auto& t : v)
+        t.join();
+
+    return EXIT_SUCCESS;
 }
