@@ -18,10 +18,13 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <optional>
 
 namespace beast = boost::beast;
 namespace http = beast::http;
 namespace net = boost::asio;
+
+using namespace std;
 using tcp = boost::asio::ip::tcp;
 
 // Return a reasonable mime type based on the extension of a file.
@@ -91,271 +94,178 @@ path_cat(
 //
 // The concrete type of the response message (which depends on the
 // request), is type-erased in message_generator.
-template <class Body, class Allocator>
-http::message_generator
-handle_request(
-    beast::string_view doc_root,
-    http::request<Body, http::basic_fields<Allocator>>&& req)
-{
-    // Returns a bad request response
-    auto const bad_request =
-    [&req](beast::string_view why)
-    {
-        http::response<http::string_body> res{http::status::bad_request, req.version()};
-        res.set(http::field::server, BOOST_BEAST_VERSION_STRING);
-        res.set(http::field::content_type, "text/html");
+
+http::message_generator handle_request(http::request<http::string_body>&& req) {
+    using Response = http::response<http::string_body>;
+    using http::status;
+    using http::field;
+
+    auto const response_template = [&] (status status_, std::string const& body) {
+        Response res{status_, req.version()};
+
+        res.set(field::server, BOOST_BEAST_VERSION_STRING);
+        res.set(field::content_type, "text/plain");
         res.keep_alive(req.keep_alive());
-        res.body() = std::string(why);
+        res.body() = move(body);
         res.prepare_payload();
+
         return res;
     };
 
-    // Returns a not found response
-    auto const not_found =
-    [&req](beast::string_view target)
-    {
-        http::response<http::string_body> res{http::status::not_found, req.version()};
-        res.set(http::field::server, BOOST_BEAST_VERSION_STRING);
-        res.set(http::field::content_type, "text/html");
-        res.keep_alive(req.keep_alive());
-        res.body() = "The resource '" + std::string(target) + "' was not found.";
-        res.prepare_payload();
-        return res;
+    auto const bad_request = [&] (std::string_view why) {
+        return response_template(
+            status::bad_request,
+            string(why)
+        );
     };
 
-    // Returns a server error response
-    auto const server_error =
-    [&req](beast::string_view what)
-    {
-        http::response<http::string_body> res{http::status::internal_server_error, req.version()};
-        res.set(http::field::server, BOOST_BEAST_VERSION_STRING);
-        res.set(http::field::content_type, "text/html");
-        res.keep_alive(req.keep_alive());
-        res.body() = "An error occurred: '" + std::string(what) + "'";
-        res.prepare_payload();
-        return res;
+    auto const not_found = [&] (std::string_view target) {
+        return response_template(
+            status::not_found,
+            "The resource '" + string(target) + "' was not found."
+        );
     };
+
+    auto const server_error = [&] (std::string_view what) {
+        return response_template(
+            status::internal_server_error,
+            "An error occurred: '" + string(what) + "'"
+        );
+    };
+
 
     // Make sure we can handle the method
-    if( req.method() != http::verb::get &&
-        req.method() != http::verb::head)
-        return bad_request("Unknown HTTP-method");
+    // if( req.method() != http::verb::get &&
+    //     req.method() != http::verb::head)
+    //     return bad_request("Unknown HTTP-method");
 
-    // Request path must be absolute and not contain "..".
-    if( req.target().empty() ||
-        req.target()[0] != '/' ||
-        req.target().find("..") != beast::string_view::npos)
-        return bad_request("Illegal request-target");
+    // // Request path must be absolute and not contain "..".
+    // if( req.target().empty() ||
+    //     req.target()[0] != '/' ||
+    //     req.target().find("..") != beast::string_view::npos)
+    //     return bad_request("Illegal request-target");
 
-    // Build the path to the requested file
-    std::string path = path_cat(doc_root, req.target());
-    if(req.target().back() == '/')
-        path.append("index.html");
+    //----------------- КАКАЯ-ТО ОБРАБОТКА
+    cout << req << endl;
 
-    // Attempt to open the file
-    beast::error_code ec;
-    http::file_body::value_type body;
-    body.open(path.c_str(), beast::file_mode::scan, ec);
-
-    // Handle the case where the file doesn't exist
-    if(ec == beast::errc::no_such_file_or_directory)
-        return not_found(req.target());
-
-    // Handle an unknown error
-    if(ec)
-        return server_error(ec.message());
-
-    // Cache the size since we need it after the move
-    auto const size = body.size();
-
-    // Respond to HEAD request
-    if(req.method() == http::verb::head)
-    {
-        http::response<http::empty_body> res{http::status::ok, req.version()};
-        res.set(http::field::server, BOOST_BEAST_VERSION_STRING);
-        res.set(http::field::content_type, mime_type(path));
-        res.content_length(size);
-        res.keep_alive(req.keep_alive());
-        return res;
-    }
-
-    // Respond to GET request
-    http::response<http::file_body> res{
-        std::piecewise_construct,
-        std::make_tuple(std::move(body)),
-        std::make_tuple(http::status::ok, req.version())};
-    res.set(http::field::server, BOOST_BEAST_VERSION_STRING);
-    res.set(http::field::content_type, mime_type(path));
-    res.content_length(size);
-    res.keep_alive(req.keep_alive());
-    return res;
+    return response_template(status::ok, req.body());
 }
 
 //------------------------------------------------------------------------------
 
 // Report a failure
-void
-fail(beast::error_code ec, char const* what)
-{
+void fail(beast::error_code ec, char const* what){
     std::cerr << what << ": " << ec.message() << "\n";
 }
 
 // Handles an HTTP server connection
-class http_session : public std::enable_shared_from_this<http_session>
+class HTTP_session
+    : public std::enable_shared_from_this<HTTP_session>
 {
     beast::tcp_stream stream_;
     beast::flat_buffer buffer_;
-    std::shared_ptr<std::string const> doc_root_;
-
-    static constexpr std::size_t queue_limit = 8; // max responses
+    
+    static constexpr std::size_t queue_limit = 16; // max responses
     std::queue<http::message_generator> response_queue_;
 
-    // The parser is stored in an optional container so we can
-    // construct it from scratch it at the beginning of each new message.
-    boost::optional<http::request_parser<http::string_body>> parser_;
+
+    std::optional<http::request_parser<http::string_body>> parser_;
 
 public:
-    // Take ownership of the socket
-    http_session(
-        tcp::socket&& socket,
-        std::shared_ptr<std::string const> const& doc_root)
-        : stream_(std::move(socket))
-        , doc_root_(doc_root)
-    {
-        static_assert(queue_limit > 0,
-                      "queue limit must be positive");
-    }
+    HTTP_session(tcp::socket&& socket)
+        : stream_(move(socket))
+    {}
 
-    // Start the session
-    void
-    run()
-    {
-        // We need to be executing within a strand to perform async operations
-        // on the I/O objects in this session. Although not strictly necessary
-        // for single-threaded contexts, this example code is written to be
-        // thread-safe by default.
+    void run() {
         net::dispatch(
             stream_.get_executor(),
-            beast::bind_front_handler(
-                &http_session::do_read,
-                this->shared_from_this()));
+            [shared_this = shared_from_this()] {
+                shared_this->do_read();
+            }
+        );
     }
 
 private:
-    void
-    do_read()
-    {
-        // Construct a new parser for each message
+    void do_read() {
+        cout << "do_read" << endl;
         parser_.emplace();
+        stream_.expires_after(std::chrono::seconds(50));
 
-        // Apply a reasonable limit to the allowed size
-        // of the body in bytes to prevent abuse.
-        parser_->body_limit(10000);
-
-        // Set the timeout.
-        stream_.expires_after(std::chrono::seconds(30));
-
-        // Read a request using the parser-oriented interface
         http::async_read(
             stream_,
             buffer_,
             *parser_,
-            beast::bind_front_handler(
-                &http_session::on_read,
-                shared_from_this()));
+            [shared_this = shared_from_this()] (auto ec, auto ignored) {
+                shared_this->on_read(ec);
+            }
+        );
     }
 
-    void
-    on_read(beast::error_code ec, std::size_t bytes_transferred)
-    {
-        boost::ignore_unused(bytes_transferred);
+    void on_read(beast::error_code ec) {
+        cout << "on_read" << endl;
 
-        // This means they closed the connection
-        if(ec == http::error::end_of_stream)
+        if (ec == http::error::end_of_stream) {
             return do_close();
-
-        if(ec)
-            return fail(ec, "read");
-
-        // See if it is a WebSocket Upgrade
-        if(websocket::is_upgrade(parser_->get()))
-        {
-            // Create a websocket session, transferring ownership
-            // of both the socket and the HTTP request.
-            std::make_shared<websocket_session>(
-                stream_.release_socket())->do_accept(parser_->release());
-            return;
         }
 
-        // Send the response
-        queue_write(handle_request(*doc_root_, parser_->release()));
+        if (ec) {
+            return fail(ec, "read");
+        }
 
-        // If we aren't at the queue limit, try to pipeline another request
-        if (response_queue_.size() < queue_limit)
+        queue_write(handle_request(parser_->release()));
+
+        if (response_queue_.size() < queue_limit) {
             do_read();
+        }
     }
 
-    void
-    queue_write(http::message_generator response)
-    {
-        // Allocate and store the work
-        response_queue_.push(std::move(response));
+    void queue_write(http::message_generator response) {
+        cout << "queue_write" << endl;
+        response_queue_.push(move(response));
 
-        // If there was no previous work, start the write loop
-        if (response_queue_.size() == 1)
+        if (response_queue_.size() == 1) {
             do_write();
+        }
     }
 
-    // Called to start/continue the write-loop. Should not be called when
-    // write_loop is already active.
-    void
-    do_write()
-    {
-        if(! response_queue_.empty())
-        {
+    void do_write() {
+        cout << "do_write" << endl;
+
+        if(not response_queue_.empty()) {
             bool keep_alive = response_queue_.front().keep_alive();
 
             beast::async_write(
                 stream_,
-                std::move(response_queue_.front()),
-                beast::bind_front_handler(
-                    &http_session::on_write,
-                    shared_from_this(),
-                    keep_alive));
+                move(response_queue_.front()),
+                [&, shared_this = shared_from_this()] (auto ec, auto ignored) {
+                    shared_this->on_write(keep_alive, ec);
+                }
+            );
+        } else {
+            cout << "OOOP" << endl;
         }
     }
 
-    void
-    on_write(
-        bool keep_alive,
-        beast::error_code ec,
-        std::size_t bytes_transferred)
-    {
-        boost::ignore_unused(bytes_transferred);
+    void on_write(bool keep_alive, beast::error_code ec) {
+        cout << "on_write" << endl;
 
-        if(ec)
+        if(ec) {
             return fail(ec, "write");
+        }
 
-        if(! keep_alive)
-        {
-            // This means we should close the connection, usually because
-            // the response indicated the "Connection: close" semantic.
+        if(not keep_alive) {
             return do_close();
         }
 
-        // Resume the read if it has been paused
-        if(response_queue_.size() == queue_limit)
+        if(response_queue_.size() == queue_limit) {
             do_read();
+        }
 
         response_queue_.pop();
-
         do_write();
     }
 
-    void
-    do_close()
-    {
-        // Send a TCP shutdown
+    void do_close() {
         beast::error_code ec;
         stream_.socket().shutdown(tcp::socket::shutdown_send, ec);
 
@@ -363,103 +273,62 @@ private:
     }
 };
 
-//------------------------------------------------------------------------------
-
-// Accepts incoming connections and launches the sessions
-class listener : public std::enable_shared_from_this<listener>
+class Listener
+    : public std::enable_shared_from_this<Listener>
 {
     net::io_context& ioc_;
     tcp::acceptor acceptor_;
-    std::shared_ptr<std::string const> doc_root_;
 
 public:
-    listener(
-        net::io_context& ioc,
-        tcp::endpoint endpoint,
-        std::shared_ptr<std::string const> const& doc_root)
+
+#define FAIL_IF(ec, what) if (ec) { fail(ec, what); return; }
+
+    Listener(net::io_context& ioc, tcp::endpoint endpoint)
         : ioc_(ioc)
         , acceptor_(net::make_strand(ioc))
-        , doc_root_(doc_root)
     {
         beast::error_code ec;
 
-        // Open the acceptor
         acceptor_.open(endpoint.protocol(), ec);
-        if(ec)
-        {
-            fail(ec, "open");
-            return;
-        }
-
-        // Allow address reuse
+        FAIL_IF(ec, "open");
+        
+        // на случай если система не успела освободить этот endpoint
         acceptor_.set_option(net::socket_base::reuse_address(true), ec);
-        if(ec)
-        {
-            fail(ec, "set_option");
-            return;
-        }
+        FAIL_IF(ec, "set_option");
 
-        // Bind to the server address
         acceptor_.bind(endpoint, ec);
-        if(ec)
-        {
-            fail(ec, "bind");
-            return;
-        }
+        FAIL_IF(ec, "bind");
 
-        // Start listening for connections
-        acceptor_.listen(
-            net::socket_base::max_listen_connections, ec);
-        if(ec)
-        {
-            fail(ec, "listen");
-            return;
-        }
+        acceptor_.listen(net::socket_base::max_listen_connections, ec);
+        FAIL_IF(ec, "listen");
     }
 
-    // Start accepting incoming connections
-    void
-    run()
-    {
-        // We need to be executing within a strand to perform async operations
-        // on the I/O objects in this session. Although not strictly necessary
-        // for single-threaded contexts, this example code is written to be
-        // thread-safe by default.
+    void run() {
         net::dispatch(
             acceptor_.get_executor(),
-            beast::bind_front_handler(
-                &listener::do_accept,
-                this->shared_from_this()));
+            [shared_this = shared_from_this()] {
+                shared_this->do_accept();
+            }
+        );
     }
 
 private:
-    void
-    do_accept()
-    {
-        // The new connection gets its own strand
+    void do_accept() {
         acceptor_.async_accept(
             net::make_strand(ioc_),
-            beast::bind_front_handler(
-                &listener::on_accept,
-                shared_from_this()));
+            [shared_this = shared_from_this()] (auto ec, tcp::socket socket) {
+                shared_this->on_accept(ec, move(socket));
+            }
+        );
     }
 
-    void
-    on_accept(beast::error_code ec, tcp::socket socket)
-    {
-        if(ec)
-        {
+    void on_accept(beast::error_code ec, tcp::socket socket) {
+        if(ec) {
             fail(ec, "accept");
-        }
-        else
-        {
-            // Create the http session and run it
-            std::make_shared<http_session>(
-                std::move(socket),
-                doc_root_)->run();
+        } else {
+            make_shared<HTTP_session>(move(socket))->run();
         }
 
-        // Accept another connection
         do_accept();
     }
 };
@@ -467,55 +336,54 @@ private:
 //------------------------------------------------------------------------------
 
 int main(int argc, char* argv[]) {
-    if (argc != 5)
-    {
-        std::cerr <<
-            "Usage: advanced-server <address> <port> <doc_root> <threads>\n" <<
-            "Example:\n" <<
-            "    advanced-server 0.0.0.0 8080 . 1\n";
-        return EXIT_FAILURE;
-    }
-    auto const address = net::ip::make_address(argv[1]);
-    auto const port = static_cast<unsigned short>(std::atoi(argv[2]));
-    auto const doc_root = std::make_shared<std::string>(argv[3]);
-    auto const threads = std::max<int>(1, std::atoi(argv[4]));
+    // if (argc != 4) {
+    //     cerr << "Usage: advanced-server <address> <port> <doc_root> <threads>\n"
+    //             "Example:\n"
+    //             "\tadvanced-server 0.0.0.0 8080 . 1\n";
+
+    //     return EXIT_FAILURE;
+    // }
+
+    char* argv2[] = {
+        "name",
+        "127.0.0.1",
+        "9000",
+        "10"
+    };
+
+    auto const address = net::ip::make_address(argv2[1]);
+    auto const port = static_cast<unsigned short>(std::atoi(argv2[2]));
+    auto const threads_cnt = std::max<int>(1, std::atoi(argv2[3]));
 
     // The io_context is required for all I/O
-    net::io_context ioc{threads};
+    net::io_context ioc{threads_cnt};
 
     // Create and launch a listening port
-    std::make_shared<listener>(
+    std::make_shared<Listener>(
         ioc,
-        tcp::endpoint{address, port},
-        doc_root)->run();
+        tcp::endpoint{address, port}
+    )->run();
 
     // Capture SIGINT and SIGTERM to perform a clean shutdown
     net::signal_set signals(ioc, SIGINT, SIGTERM);
-    signals.async_wait(
-        [&](beast::error_code const&, int)
-        {
-            // Stop the `io_context`. This will cause `run()`
-            // to return immediately, eventually destroying the
-            // `io_context` and all of the sockets in it.
-            ioc.stop();
-        });
 
-    // Run the I/O service on the requested number of threads
-    std::vector<std::thread> v;
-    v.reserve(threads - 1);
-    for(auto i = threads - 1; i > 0; --i)
-        v.emplace_back(
-        [&ioc]
-        {
-            ioc.run();
-        });
+    signals.async_wait([&] (auto, auto) {
+        ioc.stop();
+    });
+
+    vector<thread> threads(threads_cnt - 1);
+
+    for (auto& th : threads) {
+        th = thread(
+            [&ioc] { ioc.run(); }
+        );
+    }
+
     ioc.run();
 
-    // (If we get here, it means we got a SIGINT or SIGTERM)
-
-    // Block until all the threads exit
-    for(auto& t : v)
-        t.join();
+    for (auto& th : threads) {
+        th.join();
+    };
 
     return EXIT_SUCCESS;
 }
