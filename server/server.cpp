@@ -8,8 +8,10 @@
 #include <boost/asio/strand.hpp>
 #include <boost/make_unique.hpp>
 #include <boost/optional.hpp>
+#include <boost/url/url.hpp>
 
 #include <algorithm>
+#include <map>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
@@ -19,6 +21,8 @@
 #include <thread>
 #include <vector>
 #include <optional>
+#include <boost/algorithm/algorithm.hpp>>
+#include <regex>
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -26,6 +30,76 @@ namespace net = boost::asio;
 
 using namespace std;
 using tcp = boost::asio::ip::tcp;
+
+class HandlerManager {
+    using Self = HandlerManager;
+
+private:
+    using Request = http::request<http::string_body>;
+    using Params = std::map<std::string, std::string>;
+    using ParamsNames = std::vector<std::string>;
+    using Handler = std::function<void(Request, Params)>;
+
+    using VerbAndPath = pair<http::verb, std::string>;
+
+    struct RegexHandler {
+        VerbAndPath vp{};
+        ParamsNames pNames{};
+        Handler handler{};
+    };
+
+public:
+    Self& setHandler(VerbAndPath vp, Handler handler) {
+        handlers_[move(vp)] = move(handler);
+        return *this;
+    }
+
+    Self& setHandler(VerbAndPath vp, ParamsNames pNames, RegexHandler handler) {
+        regex_handlers_.emplace_back(
+            move(vp),
+            move(pNames),
+            move(handler)
+        );
+
+        return *this;
+    }
+
+    void match(Request request) {
+        using boost::urls::url;
+
+        VerbAndPath vp {
+            request.method(),
+            url(request.target()).path()
+        };
+
+        if (auto it = handlers_.find(vp); it != handlers_.end()) {
+            return it->second(move(request), {});
+        }
+
+        for (auto const& [_, pNames, handler] : regex_handlers_) {
+            auto const& [verb, path] = _;
+            auto const& [reqVerb, reqPath] = vp;
+            
+            if (verb != reqVerb) {
+                continue;
+            }
+                       
+            if (smatch match; regex_match(reqPath, match, path)) {
+                Params params;
+    
+                for (size_t i = 1; i < match.size(); ++i) {
+                    params[pNames[i - 1]] = match[i].str();
+                }
+
+                return handler(move(request), move(params));
+            }
+        }
+    }
+    
+private:
+    std::unordered_map<VerbAndPath, Handler> handlers_;
+    std::vector<RegexHandler> regex_handlers_;
+};
 
 // Return a reasonable mime type based on the extension of a file.
 beast::string_view
@@ -146,7 +220,11 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
     //     return bad_request("Illegal request-target");
 
     //----------------- КАКАЯ-ТО ОБРАБОТКА
-    cout << req << endl;
+    cout << req << endl << endl;
+    
+    boost::urls::url u(req.target());
+
+    cout << u.encoded_fragment() << endl;
 
     return response_template(status::ok, req.body());
 }
@@ -164,12 +242,7 @@ class HTTP_session
 {
     beast::tcp_stream stream_;
     beast::flat_buffer buffer_;
-    
-    static constexpr std::size_t queue_limit = 16; // max responses
-    std::queue<http::message_generator> response_queue_;
-
-
-    std::optional<http::request_parser<http::string_body>> parser_;
+    http::request<http::string_body> request_;
 
 public:
     HTTP_session(tcp::socket&& socket)
@@ -187,14 +260,14 @@ public:
 
 private:
     void do_read() {
-        cout << "do_read" << endl;
-        parser_.emplace();
+        // cout << "do_read" << endl;
+        request_ = {};
         stream_.expires_after(std::chrono::seconds(50));
 
         http::async_read(
             stream_,
             buffer_,
-            *parser_,
+            request_,
             [shared_this = shared_from_this()] (auto ec, auto ignored) {
                 shared_this->on_read(ec);
             }
@@ -202,7 +275,7 @@ private:
     }
 
     void on_read(beast::error_code ec) {
-        cout << "on_read" << endl;
+        // cout << "on_read" << endl;
 
         if (ec == http::error::end_of_stream) {
             return do_close();
@@ -212,42 +285,26 @@ private:
             return fail(ec, "read");
         }
 
-        queue_write(handle_request(parser_->release()));
-
-        if (response_queue_.size() < queue_limit) {
-            do_read();
-        }
+        do_write(handle_request(move(request_)));
     }
 
-    void queue_write(http::message_generator response) {
-        cout << "queue_write" << endl;
-        response_queue_.push(move(response));
+    void do_write(http::message_generator&& response) {
+        // cout << "do_write" << endl;
 
-        if (response_queue_.size() == 1) {
-            do_write();
-        }
-    }
+        bool keep_alive = response.keep_alive();
+        // cout << "keeep: " << keep_alive<< endl;
 
-    void do_write() {
-        cout << "do_write" << endl;
-
-        if(not response_queue_.empty()) {
-            bool keep_alive = response_queue_.front().keep_alive();
-
-            beast::async_write(
-                stream_,
-                move(response_queue_.front()),
-                [&, shared_this = shared_from_this()] (auto ec, auto ignored) {
-                    shared_this->on_write(keep_alive, ec);
-                }
-            );
-        } else {
-            cout << "OOOP" << endl;
-        }
+        beast::async_write(
+            stream_,
+            move(response),
+            [shared_this = shared_from_this(), keep_alive] (auto ec, auto ignored) {
+                shared_this->on_write(keep_alive, ec);
+            }
+        );
     }
 
     void on_write(bool keep_alive, beast::error_code ec) {
-        cout << "on_write" << endl;
+        // cout << "on_write" << endl;
 
         if(ec) {
             return fail(ec, "write");
@@ -257,19 +314,12 @@ private:
             return do_close();
         }
 
-        if(response_queue_.size() == queue_limit) {
-            do_read();
-        }
-
-        response_queue_.pop();
-        do_write();
+        do_read();
     }
 
     void do_close() {
         beast::error_code ec;
         stream_.socket().shutdown(tcp::socket::shutdown_send, ec);
-
-        // At this point the connection is closed gracefully
     }
 };
 
@@ -348,7 +398,7 @@ int main(int argc, char* argv[]) {
         "name",
         "127.0.0.1",
         "9000",
-        "10"
+        "16"
     };
 
     auto const address = net::ip::make_address(argv2[1]);
@@ -386,4 +436,6 @@ int main(int argc, char* argv[]) {
     };
 
     return EXIT_SUCCESS;
+
+    http::request<http::string_body> r;
 }
