@@ -40,77 +40,200 @@ using tcp = boost::asio::ip::tcp;
 using format = boost::format;
 
 class Logic {
-    static
-    string connectionOptions(std::istream& config) {
-        boost::format fmt("dbname=%s user=%s password=%s host=%s port=%s");
-        auto jConf = json::parse(config);
-        
-        fmt % jConf["database"].get<string>()
-            % jConf["user"].get<string>()
-            % jConf["password"].get<string>()
-            % jConf["host"].get<string>()
-            % jConf["port"].get<string>();
+public:
+    struct Config {
+        Config() = default;
 
-        auto s = fmt.str();
-        return s;
-    }
+        Config(std::istream& configIn) {
+            auto jsonConfig = json::parse(configIn);
 
-    enum Roles {
-        Admin, 
-        Teacher,
-        Student
+            #define SET(field) field = jsonConfig[#field].get<decltype(field)>();
+
+            SET(database);
+            SET(user);
+            SET(password);
+            SET(host);
+            port = jsonConfig["port"].get<int>();
+        }
+    
+    public:
+        std::string database{};
+        std::string user{};
+        std::string password{};
+        std::string host{};
+        int port{};
     };
 
-    static
-    string role_name(Roles role) {
-        #define CASE_NAME(name) case name: return #name;
+    class Session {
+        static
+        string getOptions(Config const& config) {
+            return (
+                format("dbname=%s user=%s password=%s host=%s port=%d")
+                % config.database
+                % config.user
+                % config.password
+                % config.host
+                % config.port
+            ).str();
+        }
+
+    public:
+        Session(Config const& config)
+            : connection_(getOptions(config))
+            , work_(connection_)
+        {}
+
+        ~Session() {
+            work_.commit();
+        }
+
+        pqxx::result exec(string const& query) {
+            return work_.exec(query);
+        }
+
+        pqxx::result exec(boost::format const& query) {
+            return work_.exec(query.str());
+        }
+
+    private:
+        pqxx::connection connection_;
+        pqxx::work work_;
+    };
+
+private:
+    Logic() = default;
+
+public:
+    static Logic& start(Config const&);
+
+    class Role {
+        friend Logic& Logic::start(Config const&);
         
-        switch (role) {
-            CASE_NAME(Admin)
-            CASE_NAME(Teacher)
-            CASE_NAME(Student)
+        static map<string_view, Role*> roles;
+    
+    public:
+        static Role Admin;
+        static Role Teacher;
+        static Role Student;
+
+    public:
+        Role(string name)
+            : name_(move(name))
+        {
+            roles.insert({name_, this});
         }
 
-        return "";
-    }
-
-    Logic(std::istream& config) 
-        : connection_(connectionOptions(config))
-        , work_(connection_)
-    {
-		if(not work_.exec("SELECT * FROM roles;").empty()) {
-            return;
+        ~Role() {
+            roles.erase(name_);
         }
 
-        work_.exec(
-            (
-                format("INSERT INTO roles (name) VALUES ('%s'), ('%s'), ('%s');")
-                % role_name(Admin)
-                % role_name(Teacher)
-                % role_name(Student)
-            ).str()
+        int id() const {
+            if (id_ == -1) throw runtime_error(
+                "id еще не назначен"
+            );
+
+            return id_;
+        }
+
+        string const& name() const {
+            return name_;
+        }
+    
+    private:
+        int id_ = -1;
+        string name_;
+    
+    private:
+        void setId(int id) {
+            id_ = id;
+        }
+
+        static
+        pqxx::result getRoles(Session& session) {
+            return session.exec("SELECT * FROM roles;");
+        }
+
+        static
+        void setRolesId(Session& session) {
+            for (auto const& row : getRoles(session)) {              
+                auto [id, name] = row.as<int, string>();
+                    
+                try {
+                    roles.at(name)->setId(id);
+                } catch (out_of_range) {
+                    throw runtime_error("неизвестное имя роли: " + name);
+                };
+            }
+        }
+
+        static
+        void insertRoles(Session& session) {
+            string query = "INSERT INTO roles (name) VALUES";
+
+            for (auto& [name, _] : roles) {
+                query += " ('" + string(name) + "'),";
+            }
+            
+            query.back() = ';';
+
+            session.exec(query);
+        }
+    };
+
+private:
+    bool isStarted = false;
+    Config config{};
+
+    void startAssert() {
+        if (not isStarted) throw runtime_error(
+            "start не был вызван"
         );
     }
 
-private:
-    pqxx::connection connection_;
-    pqxx::work work_;
+    void firstStartAssert() {
+        if (isStarted) throw runtime_error(
+            "start может быть вызван только один раз"
+        );
+    }
     
 public:
     Logic& operator=(Logic const&) = delete;
     Logic& operator=(Logic&&) = delete;
 
-    ~Logic() {
-        work_.commit();
-    }
-
     static
-    Logic& start(std::istream& config) {
-        static Logic logic(config);
-        return logic;
+    Logic& get() {
+        static Logic logic_{};
+        return logic_;
     }
 
 };
+ 
+Logic& Logic::start(Config const& config) {
+    auto& logic = get();
+
+    logic.firstStartAssert();
+    logic.isStarted = true;
+    logic.config = config;
+
+    Session settingRoles(config);
+    
+    if (Role::getRoles(settingRoles).empty()) {
+        Role::insertRoles(settingRoles);
+    }
+
+    Role::setRolesId(settingRoles);
+
+    return logic;
+}
+
+map<string_view, Logic::Role*> Logic::Role::roles{};
+
+#define DEF_ROLE(name) Logic::Role Logic::Role::name(#name);
+
+DEF_ROLE(Admin);
+DEF_ROLE(Teacher);
+DEF_ROLE(Student);
+
 
 class HandlerManager {
     using Self = HandlerManager;
@@ -527,6 +650,11 @@ int main(int argc, char* argv[]) {
 
     ifstream config("config.json");
     Logic::start(config);
+
+    cout << Logic::Role::Admin.id() << " "
+         << Logic::Role::Student.id() << " "
+         << Logic::Role::Teacher.id() << " ";
+    
     return 0;
 
     for (auto& th : threads) {
