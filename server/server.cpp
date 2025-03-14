@@ -9,6 +9,9 @@
 #include <boost/make_unique.hpp>
 #include <boost/optional.hpp>
 #include <boost/url/url.hpp>
+#include <boost/format.hpp>
+
+#include <pqxx/pqxx>
 
 #include <algorithm>
 #include <map>
@@ -21,8 +24,12 @@
 #include <thread>
 #include <vector>
 #include <optional>
-#include <boost/algorithm/algorithm.hpp>>
+#include <boost/algorithm/algorithm.hpp>
 #include <regex>
+#include <nlohmann/json.hpp>
+
+using namespace std;
+using json = nlohmann::json;
 
 namespace beast = boost::beast;
 namespace http = beast::http;
@@ -30,6 +37,80 @@ namespace net = boost::asio;
 
 using namespace std;
 using tcp = boost::asio::ip::tcp;
+using format = boost::format;
+
+class Logic {
+    static
+    string connectionOptions(std::istream& config) {
+        boost::format fmt("dbname=%s user=%s password=%s host=%s port=%s");
+        auto jConf = json::parse(config);
+        
+        fmt % jConf["database"].get<string>()
+            % jConf["user"].get<string>()
+            % jConf["password"].get<string>()
+            % jConf["host"].get<string>()
+            % jConf["port"].get<string>();
+
+        auto s = fmt.str();
+        return s;
+    }
+
+    enum Roles {
+        Admin, 
+        Teacher,
+        Student
+    };
+
+    static
+    string role_name(Roles role) {
+        #define CASE_NAME(name) case name: return #name;
+        
+        switch (role) {
+            CASE_NAME(Admin)
+            CASE_NAME(Teacher)
+            CASE_NAME(Student)
+        }
+
+        return "";
+    }
+
+    Logic(std::istream& config) 
+        : connection_(connectionOptions(config))
+        , work_(connection_)
+    {
+		if(not work_.exec("SELECT * FROM roles;").empty()) {
+            return;
+        }
+
+        work_.exec(
+            (
+                format("INSERT INTO roles (name) VALUES ('%s'), ('%s'), ('%s');")
+                % role_name(Admin)
+                % role_name(Teacher)
+                % role_name(Student)
+            ).str()
+        );
+    }
+
+private:
+    pqxx::connection connection_;
+    pqxx::work work_;
+    
+public:
+    Logic& operator=(Logic const&) = delete;
+    Logic& operator=(Logic&&) = delete;
+
+    ~Logic() {
+        work_.commit();
+    }
+
+    static
+    Logic& start(std::istream& config) {
+        static Logic logic(config);
+        return logic;
+    }
+
+};
 
 class HandlerManager {
     using Self = HandlerManager;
@@ -54,12 +135,12 @@ public:
         return *this;
     }
 
-    Self& setHandler(VerbAndPath vp, ParamsNames pNames, RegexHandler handler) {
-        regex_handlers_.emplace_back(
+    Self& setHandler(VerbAndPath vp, ParamsNames pNames, Handler handler) {
+        regex_handlers_.push_back({
             move(vp),
             move(pNames),
             move(handler)
-        );
+        });
 
         return *this;
     }
@@ -84,7 +165,7 @@ public:
                 continue;
             }
                        
-            if (smatch match; regex_match(reqPath, match, path)) {
+            if (smatch match; regex_match(reqPath, match, regex(path))) {
                 Params params;
     
                 for (size_t i = 1; i < match.size(); ++i) {
@@ -97,8 +178,8 @@ public:
     }
     
 private:
-    std::unordered_map<VerbAndPath, Handler> handlers_;
-    std::vector<RegexHandler> regex_handlers_;
+    std::map<VerbAndPath, Handler> handlers_{};
+    std::vector<RegexHandler> regex_handlers_{};
 };
 
 // Return a reasonable mime type based on the extension of a file.
@@ -164,10 +245,45 @@ path_cat(
     return result;
 }
 
-// Return a response for the given request.
-//
-// The concrete type of the response message (which depends on the
-// request), is type-erased in message_generator.
+HandlerManager handleManager{};
+
+void setHandlers() {
+    using http::verb;
+
+    handleManager.setHandler(
+        {
+            verb::get, "/test/dir"
+        },
+        [] (auto req, auto ignored) {
+            cout << "!!!! GET /test/dir !!!!" << endl;
+        }
+    ).setHandler(
+        {
+            verb::post, "/test/dir"
+        },
+        [] (auto req, auto ignored) {
+            cout << "!!!! POST /test/dir !!!!" << endl;
+        }
+    ).setHandler(
+        {
+            verb::get, "/items/(\\d+).*"
+        },
+        {
+            "item_id"
+        },
+        [] (auto req, auto params) {
+            cout << "!!!! GET /items/" << params["item_id"] << " !!!!" << endl;
+            cout << req.target() << endl;
+            auto p = boost::urls::url(req.target()).encoded_params();
+            cout << p.size() << endl;
+
+
+            for (auto [k, v, _] : p) {
+                cout << k << " " << v << " " << _ << endl;
+            }
+        }
+    );
+}
 
 http::message_generator handle_request(http::request<http::string_body>&& req) {
     using Response = http::response<http::string_body>;
@@ -208,23 +324,14 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
     };
 
 
-    // Make sure we can handle the method
-    // if( req.method() != http::verb::get &&
-    //     req.method() != http::verb::head)
-    //     return bad_request("Unknown HTTP-method");
-
-    // // Request path must be absolute and not contain "..".
-    // if( req.target().empty() ||
-    //     req.target()[0] != '/' ||
-    //     req.target().find("..") != beast::string_view::npos)
-    //     return bad_request("Illegal request-target");
+    handleManager.match(req);
 
     //----------------- КАКАЯ-ТО ОБРАБОТКА
-    cout << req << endl << endl;
+    // cout << req << endl << endl;
     
-    boost::urls::url u(req.target());
+    // boost::urls::url u(req.target());
 
-    cout << u.encoded_fragment() << endl;
+    // cout << u.encoded_fragment() << endl;
 
     return response_template(status::ok, req.body());
 }
@@ -384,21 +491,16 @@ private:
 };
 
 //------------------------------------------------------------------------------
+#include <fstream>
 
 int main(int argc, char* argv[]) {
-    // if (argc != 4) {
-    //     cerr << "Usage: advanced-server <address> <port> <doc_root> <threads>\n"
-    //             "Example:\n"
-    //             "\tadvanced-server 0.0.0.0 8080 . 1\n";
-
-    //     return EXIT_FAILURE;
-    // }
+    setHandlers();
 
     char* argv2[] = {
         "name",
         "127.0.0.1",
         "9000",
-        "16"
+        "1"
     };
 
     auto const address = net::ip::make_address(argv2[1]);
@@ -423,6 +525,10 @@ int main(int argc, char* argv[]) {
 
     vector<thread> threads(threads_cnt - 1);
 
+    ifstream config("config.json");
+    Logic::start(config);
+    return 0;
+
     for (auto& th : threads) {
         th = thread(
             [&ioc] { ioc.run(); }
@@ -436,6 +542,4 @@ int main(int argc, char* argv[]) {
     };
 
     return EXIT_SUCCESS;
-
-    http::request<http::string_body> r;
 }
