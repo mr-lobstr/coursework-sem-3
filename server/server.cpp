@@ -39,211 +39,17 @@ using namespace std;
 using tcp = boost::asio::ip::tcp;
 using format = boost::format;
 
-class Logic {
-public:
-    struct Config {
-        Config() = default;
-
-        Config(std::istream& configIn) {
-            auto jsonConfig = json::parse(configIn);
-
-            #define SET(field) field = jsonConfig[#field].get<decltype(field)>();
-
-            SET(database);
-            SET(user);
-            SET(password);
-            SET(host);
-            port = jsonConfig["port"].get<int>();
-        }
-    
-    public:
-        std::string database{};
-        std::string user{};
-        std::string password{};
-        std::string host{};
-        int port{};
-    };
-
-    class Session {
-        static
-        string getOptions(Config const& config) {
-            return (
-                format("dbname=%s user=%s password=%s host=%s port=%d")
-                % config.database
-                % config.user
-                % config.password
-                % config.host
-                % config.port
-            ).str();
-        }
-
-    public:
-        Session(Config const& config)
-            : connection_(getOptions(config))
-            , work_(connection_)
-        {}
-
-        ~Session() {
-            work_.commit();
-        }
-
-        pqxx::result exec(string const& query) {
-            return work_.exec(query);
-        }
-
-        pqxx::result exec(boost::format const& query) {
-            return work_.exec(query.str());
-        }
-
-    private:
-        pqxx::connection connection_;
-        pqxx::work work_;
-    };
-
-private:
-    Logic() = default;
-
-public:
-    static Logic& start(Config const&);
-
-    class Role {
-        friend Logic& Logic::start(Config const&);
-        
-        static map<string_view, Role*> roles;
-    
-    public:
-        static Role Admin;
-        static Role Teacher;
-        static Role Student;
-
-    public:
-        Role(string name)
-            : name_(move(name))
-        {
-            roles.insert({name_, this});
-        }
-
-        ~Role() {
-            roles.erase(name_);
-        }
-
-        int id() const {
-            if (id_ == -1) throw runtime_error(
-                "id еще не назначен"
-            );
-
-            return id_;
-        }
-
-        string const& name() const {
-            return name_;
-        }
-    
-    private:
-        int id_ = -1;
-        string name_;
-    
-    private:
-        void setId(int id) {
-            id_ = id;
-        }
-
-        static
-        pqxx::result getRoles(Session& session) {
-            return session.exec("SELECT * FROM roles;");
-        }
-
-        static
-        void setRolesId(Session& session) {
-            for (auto const& row : getRoles(session)) {              
-                auto [id, name] = row.as<int, string>();
-                    
-                try {
-                    roles.at(name)->setId(id);
-                } catch (out_of_range) {
-                    throw runtime_error("неизвестное имя роли: " + name);
-                };
-            }
-        }
-
-        static
-        void insertRoles(Session& session) {
-            string query = "INSERT INTO roles (name) VALUES";
-
-            for (auto& [name, _] : roles) {
-                query += " ('" + string(name) + "'),";
-            }
-            
-            query.back() = ';';
-
-            session.exec(query);
-        }
-    };
-
-private:
-    bool isStarted = false;
-    Config config{};
-
-    void startAssert() {
-        if (not isStarted) throw runtime_error(
-            "start не был вызван"
-        );
-    }
-
-    void firstStartAssert() {
-        if (isStarted) throw runtime_error(
-            "start может быть вызван только один раз"
-        );
-    }
-    
-public:
-    Logic& operator=(Logic const&) = delete;
-    Logic& operator=(Logic&&) = delete;
-
-    static
-    Logic& get() {
-        static Logic logic_{};
-        return logic_;
-    }
-
-};
- 
-Logic& Logic::start(Config const& config) {
-    auto& logic = get();
-
-    logic.firstStartAssert();
-    logic.isStarted = true;
-    logic.config = config;
-
-    Session settingRoles(config);
-    
-    if (Role::getRoles(settingRoles).empty()) {
-        Role::insertRoles(settingRoles);
-    }
-
-    Role::setRolesId(settingRoles);
-
-    return logic;
-}
-
-map<string_view, Logic::Role*> Logic::Role::roles{};
-
-#define DEF_ROLE(name) Logic::Role Logic::Role::name(#name);
-
-DEF_ROLE(Admin);
-DEF_ROLE(Teacher);
-DEF_ROLE(Student);
-
 
 class HandlerManager {
     using Self = HandlerManager;
 
-private:
+public:
     using Request = http::request<http::string_body>;
     using Params = std::map<std::string, std::string>;
-    using ParamsNames = std::vector<std::string>;
-    using Handler = std::function<void(Request, Params)>;
+    using Handler = std::function<std::string(Request, Params)>;
 
+private:
+    using ParamsNames = std::vector<std::string>;
     using VerbAndPath = pair<http::verb, std::string>;
 
     struct RegexHandler {
@@ -268,7 +74,7 @@ public:
         return *this;
     }
 
-    void match(Request request) {
+    string match(Request request) {
         using boost::urls::url;
 
         VerbAndPath vp {
@@ -304,6 +110,341 @@ private:
     std::map<VerbAndPath, Handler> handlers_{};
     std::vector<RegexHandler> regex_handlers_{};
 };
+
+namespace AppLogic
+{
+    boost::format operator""_fmt(char const* cStr, std::size_t size) {
+        return boost::format(string(cStr, size));
+    }
+
+    struct Config {
+        std::string database{};
+        std::string user{};
+        std::string password{};
+        std::string host{};
+        int port{};
+    
+    public:
+        static
+        Config read(std::istream& configIn) {
+            auto jsonConfig = json::parse(configIn);
+
+            #define GET(field) .field = jsonConfig[#field].get<decltype(field)>()
+
+            return {
+                GET(database),
+                GET(user),
+                GET(password),
+                GET(host),
+                GET(port),
+            };
+        }
+    };
+
+
+    class DatabaseSession {
+        pqxx::connection connection_;
+        pqxx::work work_;
+    
+    private:
+        static
+        std::string getOptions(Config const& config) {
+            return (
+                "dbname=%s user=%s password=%s host=%s port=%d"_fmt
+                % config.database
+                % config.user
+                % config.password
+                % config.host
+                % config.port
+            ).str();
+        }
+    
+    public:
+        using Result = pqxx::result; 
+
+    public:
+        DatabaseSession(Config const& config)
+            : connection_(getOptions(config))
+            , work_(connection_)
+        {}
+
+        ~DatabaseSession() {
+            work_.commit();
+        }
+
+        Result exec(std::string const& query) {
+            return work_.exec(query);
+        }
+
+        Result exec(boost::format const& query) {
+            return work_.exec(query.str());
+        }
+    };
+
+
+    class Role {
+    public:
+        using Id = int;
+    
+    private:
+        Id id_ = -1;
+        std::string name_;
+    
+    private:
+        Role(string name)
+            : name_(move(name))
+        {
+            rolesRegistry[name_] = this;
+        }
+
+        Role& operator=(Role const&) = delete;
+        Role& operator=(Role&&) = delete;
+
+    public:
+        ~Role() {
+            rolesRegistry.erase(name_);
+        }
+
+        friend
+        bool operator==(Role const& lhs, Role const& rhs) noexcept {
+            return lhs.id() == lhs.id();
+        }
+
+        friend
+        bool operator!=(Role const& lhs, Role const& rhs) noexcept {
+            return not (lhs == rhs);
+        }
+
+        Id id() const {
+            if (id_ == -1) throw runtime_error(
+                "id не был назначен"
+            );
+
+            return id_;
+        }
+
+        string const& name() const {
+            return name_;
+        }
+    
+    private:
+        friend class Logic;
+
+        static
+        DatabaseSession::Result getRoles(DatabaseSession& session) {
+            return session.exec("SELECT * FROM roles;");
+        }
+
+        static
+        void setRolesId(DatabaseSession& session) {
+            for (auto const& row : getRoles(session)) {              
+                auto [id, name] = row.as<int, string>();
+                    
+                try {
+                    rolesRegistry.at(name)->id_ = id;
+                } catch (out_of_range) {
+                    throw runtime_error("неизвестное имя роли: " + name);
+                };
+            }
+        }
+
+        static
+        void insertRoles(DatabaseSession& session) {
+            if (rolesRegistry.empty()) throw runtime_error(
+                "нет зарегистрированных ролей"
+            );
+            
+            string query = "INSERT INTO roles (name) VALUES ";
+
+            for (auto& [name, _] : rolesRegistry) {
+                query += " ('" + name + "'),";
+            }
+            
+            query.back() = ';';
+            session.exec(query);
+        }
+
+    public:
+        static
+        Role const& fromId(Id id) {
+            for (auto& [_, rolePtr] : rolesRegistry) {
+                if (rolePtr->id_ == id) {
+                    return *rolePtr;
+                }
+            }
+
+            throw runtime_error(
+                "не зарегистрированно роли с id = " + to_string(id)
+            );
+        }
+    
+    private:
+        static std::map<std::string, Role*> rolesRegistry;
+            
+    public:
+        static Role admin;
+        static Role teacher;
+        static Role student;
+    };
+
+    map<string, Role*> Role::rolesRegistry{};
+    
+    #define ROLE_REGISTRATION(name) AppLogic::Role AppLogic::Role::name(#name);
+
+    ROLE_REGISTRATION(admin);
+    ROLE_REGISTRATION(teacher);
+    ROLE_REGISTRATION(student);
+
+
+    class Logic {
+        Config config_;
+        DatabaseSession session_;
+
+    private:
+        Logic& operator=(Logic const&) = delete;
+        Logic& operator=(Logic&&) = delete;
+
+        friend class std::optional<Logic>;
+
+        explicit
+        Logic(Config config)
+            : config_(move(config))
+            , session_(config_)
+        {
+            if (Role::getRoles(session_).empty()) {
+                Role::insertRoles(session_);
+            }
+        
+            Role::setRolesId(session_);
+        }
+    
+    public:
+        DatabaseSession& dbSession() noexcept {
+            return session_;
+        }
+
+        Config const& config() const noexcept {
+            return config_;
+        }
+    
+    private:
+        static
+        std::optional<Logic>& getOpt() {
+            static std::optional<Logic> logic_{nullopt};
+            return logic_;
+        }
+
+        struct PublicConstructorTag {};
+
+    public:
+        Logic(Config config, PublicConstructorTag _)
+            : Logic(move(config))
+        {}
+
+        static
+        Logic& start(Config config) {
+            if (getOpt().has_value()) throw runtime_error(
+                "start может быть вызван только один раз"
+            );
+
+            getOpt().emplace(config, PublicConstructorTag{});
+            return *getOpt();
+        }
+
+        static
+        Logic& get() {
+            if (not getOpt().has_value()) throw runtime_error(
+                "start не был вызван"
+            );
+            
+            return *getOpt();
+        }
+    };
+
+    struct User {
+        using Id = int;
+    
+    public:
+        Id id{};
+        Role::Id roleId{};
+
+        std::string lastName{};
+        std::string firstName{};
+        std::string middleName{};
+
+        std::string email{};
+        std::string login{};
+        std::string passwordHash{};
+        std::string salt{};
+
+        bool isFirstPassword{};
+
+    private:
+        static
+        std::string getPasswordHash(std::string const& password, std::string const& salt) {
+            return (
+                "%x"_fmt % hash<string>{}(salt + password)
+            ).str();
+        }
+
+        void checkPassword(string const& password) const {
+            if (getPasswordHash(password, salt) != passwordHash) {
+                throw runtime_error(
+                    "неверный пароль пользователя"
+                );
+            }
+        }
+
+    private:
+        static
+        User const get(std::string const& login_, std::string const& password) {
+            try {
+                auto user_ = Logic::get().dbSession().exec(
+                    "SELECT * FROM users WHERE login = '%s';"_fmt
+                    % login_
+                ).front();
+
+                #define GET(field, dbField) .field = user_[#dbField].as<decltype(field)>()
+
+                User user {
+                    GET(id, id),
+                    GET(roleId, role_id),
+                    GET(lastName, last_name),
+                    GET(firstName, first_name),
+                    GET(middleName, middle_name),
+                    GET(email, email),
+                    GET(login, login),
+                    GET(passwordHash, password_hash),
+                    GET(salt, salt),
+                    GET(isFirstPassword, is_first_password)
+                };
+
+                user.checkPassword(password);
+                return user;
+
+            } catch(exception const& e) {
+                cout << e.what() << endl;
+            }
+        }
+        
+    public:
+        static
+        std::string authentication(HandlerManager::Request request, HandlerManager::Params params) {
+            try {
+                return to_string(
+                    get(
+                        request.at("X-User-Login"),
+                        request.at("X-User-Password")
+                    ).id
+                );
+            } catch (out_of_range) {
+                throw runtime_error(
+                    "в запросе не указан логин пользователя, либо пароль"
+                );
+            }
+        }
+    };
+}
 
 // Return a reasonable mime type based on the extension of a file.
 beast::string_view
@@ -375,37 +516,11 @@ void setHandlers() {
 
     handleManager.setHandler(
         {
-            verb::get, "/test/dir"
+            verb::post, "/auth"
         },
-        [] (auto req, auto ignored) {
-            cout << "!!!! GET /test/dir !!!!" << endl;
-        }
-    ).setHandler(
-        {
-            verb::post, "/test/dir"
-        },
-        [] (auto req, auto ignored) {
-            cout << "!!!! POST /test/dir !!!!" << endl;
-        }
-    ).setHandler(
-        {
-            verb::get, "/items/(\\d+).*"
-        },
-        {
-            "item_id"
-        },
-        [] (auto req, auto params) {
-            cout << "!!!! GET /items/" << params["item_id"] << " !!!!" << endl;
-            cout << req.target() << endl;
-            auto p = boost::urls::url(req.target()).encoded_params();
-            cout << p.size() << endl;
-
-
-            for (auto [k, v, _] : p) {
-                cout << k << " " << v << " " << _ << endl;
-            }
-        }
+        AppLogic::User::authentication
     );
+
 }
 
 http::message_generator handle_request(http::request<http::string_body>&& req) {
@@ -446,17 +561,9 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
         );
     };
 
+    cout << req.body() << endl;
 
-    handleManager.match(req);
-
-    //----------------- КАКАЯ-ТО ОБРАБОТКА
-    // cout << req << endl << endl;
-    
-    // boost::urls::url u(req.target());
-
-    // cout << u.encoded_fragment() << endl;
-
-    return response_template(status::ok, req.body());
+    return response_template(status::ok, handleManager.match(req));
 }
 
 //------------------------------------------------------------------------------
@@ -649,13 +756,15 @@ int main(int argc, char* argv[]) {
     vector<thread> threads(threads_cnt - 1);
 
     ifstream config("config.json");
-    Logic::start(config);
+    AppLogic::Logic::start(AppLogic::Config::read(config));
 
-    cout << Logic::Role::Admin.id() << " "
-         << Logic::Role::Student.id() << " "
-         << Logic::Role::Teacher.id() << " ";
+    cout << AppLogic::Role::admin.id() << " "
+         << AppLogic::Role::student.id() << " "
+         << AppLogic::Role::teacher.id() << " ";
     
-    return 0;
+    // cout << ("%x"_fmt % hash<string>{}("1234"s + "1234"s)).str() << endl;
+    
+        //  return 0;
 
     for (auto& th : threads) {
         th = thread(
