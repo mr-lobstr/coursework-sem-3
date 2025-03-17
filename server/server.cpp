@@ -39,6 +39,8 @@ namespace net = boost::asio;
 using namespace std;
 using tcp = boost::asio::ip::tcp;
 using format = boost::format;
+using boost::urls::url;
+
 
 boost::format operator""_fmt(char const* cStr, std::size_t size) {
     return boost::format(string(cStr, size));
@@ -142,7 +144,10 @@ struct NotFound
 {
     NotFound(std::string const& resource)
         : ClientError(
-            "resource " + resource + " was not found",
+            (
+                "resource \"%s\" was not found"_fmt
+                % resource
+            ).str(),
             http::status::not_found
         )
     {}
@@ -155,7 +160,7 @@ struct MethodNotAllowed
     MethodNotAllowed(http::verb method, std::string const& resource)
         : ClientError(
             (
-                "the request method %s is not standard for this resource: %s"_fmt
+                "the request method %s is not standard for this resource: \"%s\""_fmt
                 % to_string(method)
                 % resource
             ).str(),
@@ -211,52 +216,41 @@ private:
     std::vector<DataForRegexHandler> dataForRegexHandlers{};
 
 private:
-    Handler const& getHandler(MethodsMap const& methodsMap, Method method, std::string const& resource) const {
-        try {
-            return methodsMap.at(method);
-        } catch (out_of_range) {
-            throw MethodNotAllowed(method, resource);
-        }
-    }
-
     Params getParams(std::smatch const& match, ParamsNames const& pNames) const {
-        Params params{};
+        Params params {
+            {"resource", match[0].str()}
+        };
     
         for (size_t i = 1; i < match.size(); ++i) {
-            params[pNames[i - 1]] = match[i].str();
+            params[pNames[i-1]] = match[i].str();
         }
 
         return params;
     }
 
     std::string match_(Request request) const {
-        using boost::urls::url;
-
         auto method = request.method();
         auto resource = url(request.target()).path();
 
+        auto const handlerCall = [&] (auto methodsMap, Params params) {
+            try {
+                return methodsMap.at(method)(
+                    move(request),
+                    move(params)
+                );
+            } catch (out_of_range) {
+                throw MethodNotAllowed(method, resource);
+            }
+        };
+
         try {
-            return getHandler(
-                resourcesMap.at(resource),
-                method,
-                resource
-            )(
-                move(request),
-                {}
-            );
+            return handlerCall(resourcesMap.at(resource), {});
         } catch (out_of_range) {}
 
         for (auto const& data : dataForRegexHandlers) {            
-            if (
-                smatch match;
-                regex_match(resource, match, data.resource)
-            ) {
-                return getHandler(
+            if (smatch match; regex_match(resource, match, data.resource)) {
+                return handlerCall(
                     data.methodsMap,
-                    method,
-                    resource
-                )(
-                    move(request),
                     getParams(match, data.pNames)
                 );
             }
@@ -545,18 +539,46 @@ namespace AppLogic
     
     public:
         Id id{};
-        Role::Id roleId{};
+        Role::Id role_id{};
 
-        std::string lastName{};
-        std::string firstName{};
-        std::string middleName{};
+        std::string last_name{};
+        std::string first_name{};
+        std::string middle_name{};
 
         std::string email{};
         std::string login{};
-        std::string passwordHash{};
+        std::string password_hash{};
         std::string salt{};
 
-        bool isFirstPassword{};
+        bool is_first_password{};
+
+    private:
+        void checkPassword(string const& password) const {
+            if (getPasswordHash(password, salt) != password_hash) {
+                throw Unauthorized(
+                    "неверный пароль пользователя"
+                );
+            }
+        }
+
+        nlohmann::json toJson() const {
+            #define SET(field) {#field, field}
+
+            return json {
+                SET(id),
+                SET(role_id),
+                SET(last_name),
+                SET(first_name),
+                SET(middle_name),
+                SET(email),
+                SET(login),
+                SET(password_hash),
+                SET(salt),
+                SET(is_first_password)
+            };
+            
+            #undef SET
+        }
 
     private:
         static
@@ -566,58 +588,80 @@ namespace AppLogic
             ).str();
         }
 
-        void checkPassword(string const& password) const {
-            if (getPasswordHash(password, salt) != passwordHash) {
-                throw Unauthorized(
-                    "неверный пароль пользователя"
-                );
-            }
-        }
-
-    private:
         static
-        User const get(std::string const& login_, std::string const& password) {
-            auto user_ = Logic::get().dbSession().exec(
-                "SELECT * FROM users WHERE login = '%s';"_fmt
-                % login_
-            ).front();
-
-            #define GET(field, dbField) .field = user_[#dbField].as<decltype(field)>()
-
-            User user {
-                GET(id, id),
-                GET(roleId, role_id),
-                GET(lastName, last_name),
-                GET(firstName, first_name),
-                GET(middleName, middle_name),
-                GET(email, email),
-                GET(login, login),
-                GET(passwordHash, password_hash),
-                GET(salt, salt),
-                GET(isFirstPassword, is_first_password)
+        User fromResultRef(DatabaseSession::Result::reference const& ref) {
+            #define GET(field) .field = ref[#field].as<decltype(field)>()
+            
+            return {
+                GET(id),
+                GET(role_id),
+                GET(last_name),
+                GET(first_name),
+                GET(middle_name),
+                GET(email),
+                GET(login),
+                GET(password_hash),
+                GET(salt),
+                GET(is_first_password)
             };
 
             #undef GET
-
-            user.checkPassword(password);
-            return user;
         }
-        
-    public:
+
         static
-        std::string authentication(HandlerManager::Request request, HandlerManager::Params params) {
+        User getAndAuth(HandlerManager::Request const& request) {
             try {
-                return to_string(
-                    get(
-                        request.at("X-User-Login"),
-                        request.at("X-User-Password")
-                    ).id
+                auto login_ = request.at("X-User-Login");
+                auto password = request.at("X-User-Password");
+
+                auto user = fromResultRef(
+                    Logic::get().dbSession().exec(
+                        "SELECT * FROM users WHERE login = '%s';"_fmt
+                        % login_
+                    ).front()
                 );
+
+                user.checkPassword(password);
+                return user;
             } catch (out_of_range) {
                 throw Unauthorized(
                     "в запросе не указан логин пользователя, либо пароль"
                 );
             }
+        }
+        
+    public:
+        static
+        std::string authentication(HandlerManager::Request request, HandlerManager::Params _) {
+            return to_string(getAndAuth(request).id);
+        }
+
+        static
+        std::string getUserInfo(HandlerManager::Request request, HandlerManager::Params params) {
+            auto userId = stoi(params["user_id"]);
+            auto client = getAndAuth(request);
+
+            if (client.id == userId) {
+                return client.toJson().dump();
+            }
+
+            if (Role::fromId(client.role_id) == Role::admin) {
+                auto res = Logic::get().dbSession().exec(
+                    "SELECT * FROM users WHERE id = '%s';"_fmt
+                    % userId
+                );
+
+                if (not res.empty()) {
+                    return fromResultRef(res.front()).toJson().dump();
+                }
+
+                throw NotFound(params["resource"]);
+            }
+
+            throw Forbidden(
+                "для выполнения данного запроса, пользователь должен быть администратором,"
+                "либо запрашивать информацию о самом себе"
+            );
         }
     };
 }
@@ -690,12 +734,25 @@ HandlerManager handleManager{};
 void setHandlers() {
     using http::verb;
 
-    handleManager.setHandlers(
+    handleManager
+    .setHandlers(
         "/auth",
         {
             {
                 verb::post,
                 AppLogic::User::authentication
+            }
+        }
+    )
+    .setHandlers(
+        regex("/users/(\\d+)"),
+        {
+            "user_id"
+        },
+        {
+            {
+                verb::get,
+                AppLogic::User::getUserInfo
             }
         }
     );
