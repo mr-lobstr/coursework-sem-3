@@ -39,6 +39,59 @@ using namespace std;
 using tcp = boost::asio::ip::tcp;
 using format = boost::format;
 
+boost::format operator""_fmt(char const* cStr, std::size_t size) {
+    return boost::format(string(cStr, size));
+}
+
+template <int CodesSeries>
+class HttpException
+    : public std::exception
+{
+    http::status statusCode_;
+    std::string message_;
+
+public:
+    HttpException(http::status statusCode, std::string const& message, std::string const& whose)
+        : statusCode_(statusCode)
+        , message_(whose + " error:" + message)
+    {
+        if (auto diff = statusCode_ - CodesSeries; diff < 0 or diff >= 100) {
+            throw runtime_error(
+                (
+                    "код ошибки %d не соответствует серии %d"_fmt
+                    % statusCode_
+                    % CodesSeries
+                ).str()
+            );
+        }
+    }
+    
+    char const* what() const noexcept override {
+        return message_.c_str();
+    }
+    
+    http::status statusCode() const noexcept {
+        return statusCode_;
+    }
+};
+
+class ClientError
+    : public HttpException<400>
+{
+    ClientError(http::status statusCode, std::string const& message_)
+        : HttpException(statusCode, message_, "client")
+    {}
+};
+
+
+class ServerError
+    : public HttpException<500>
+{
+    ServerError(http::status statusCode, std::string const& message_)
+        : HttpException(statusCode, message_, "server")
+    {}
+};
+
 
 class HandlerManager {
     using Self = HandlerManager;
@@ -113,10 +166,6 @@ private:
 
 namespace AppLogic
 {
-    boost::format operator""_fmt(char const* cStr, std::size_t size) {
-        return boost::format(string(cStr, size));
-    }
-
     struct Config {
         std::string database{};
         std::string user{};
@@ -138,6 +187,8 @@ namespace AppLogic
                 GET(host),
                 GET(port),
             };
+
+            #undef GET
         }
     };
 
@@ -419,6 +470,8 @@ namespace AppLogic
                     GET(isFirstPassword, is_first_password)
                 };
 
+                #undef GET
+
                 user.checkPassword(password);
                 return user;
 
@@ -563,7 +616,10 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
 
     cout << req.body() << endl;
 
-    return response_template(status::ok, handleManager.match(req));
+    return response_template(
+        status::ok,
+        handleManager.match(req)
+    );
 }
 
 //------------------------------------------------------------------------------
