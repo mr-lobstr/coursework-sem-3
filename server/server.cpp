@@ -23,6 +23,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <tuple>
 #include <optional>
 #include <boost/algorithm/algorithm.hpp>
 #include <regex>
@@ -55,7 +56,9 @@ public:
         : statusCode_(statusCode)
         , message_(whose + " error:" + message)
     {
-        if (auto diff = statusCode_ - CodesSeries; diff < 0 or diff >= 100) {
+        auto diff = static_cast<int>(statusCode_) - CodesSeries;
+
+        if (diff < 0 or diff >= 100) {
             throw runtime_error(
                 (
                     "код ошибки %d не соответствует серии %d"_fmt
@@ -102,66 +105,88 @@ public:
     using Handler = std::function<std::string(Request, Params)>;
 
 private:
+    using Method = http::verb;
+    using MethodsMap = std::map<Method, Handler>;
     using ParamsNames = std::vector<std::string>;
-    using VerbAndPath = pair<http::verb, std::string>;
 
-    struct RegexHandler {
-        VerbAndPath vp{};
+    struct DataForRegexHandler {
+        std::regex resource{};
         ParamsNames pNames{};
-        Handler handler{};
+        MethodsMap methodsMap{};
     };
 
+private:
+    std::map<std::string, MethodsMap> resourcesMap{};
+    std::vector<DataForRegexHandler> dataForRegexHandlers{};
+
+private:
+    Handler const& getHandler(MethodsMap const& methodsMap, Method method) const {
+        try {
+            return methodsMap.at(method);
+        } catch (out_of_range) {
+            // нет метода
+        }
+    }
+
+    Params getParams(std::smatch const& match, ParamsNames const& pNames) const {
+        Params params{};
+    
+        for (size_t i = 1; i < match.size(); ++i) {
+            params[pNames[i - 1]] = match[i].str();
+        }
+
+        return params;
+    }
+
 public:
-    Self& setHandler(VerbAndPath vp, Handler handler) {
-        handlers_[move(vp)] = move(handler);
+    Self& setHandlers(std::string resource, MethodsMap methodsMap) {
+        resourcesMap[move(resource)] = move(methodsMap);
         return *this;
     }
 
-    Self& setHandler(VerbAndPath vp, ParamsNames pNames, Handler handler) {
-        regex_handlers_.push_back({
-            move(vp),
+    Self& setHandlers(std::regex resource, ParamsNames pNames, MethodsMap methodsMap) {
+        dataForRegexHandlers.push_back({
+            move(resource),
             move(pNames),
-            move(handler)
+            move(methodsMap)
         });
 
         return *this;
     }
 
-    string match(Request request) {
+    string match(Request request) const {
         using boost::urls::url;
 
-        VerbAndPath vp {
-            request.method(),
-            url(request.target()).path()
-        };
+        auto method = request.method();
+        auto resource = url(request.target()).path();
 
-        if (auto it = handlers_.find(vp); it != handlers_.end()) {
-            return it->second(move(request), {});
+        try {
+            return getHandler(
+                resourcesMap.at(resource),
+                method
+            )(
+                move(request),
+                {}
+            );
+        } catch (out_of_range) {}
+
+        for (auto const& data : dataForRegexHandlers) {            
+            if (
+                smatch match;
+                regex_match(resource, match, data.resource)
+            ) {
+                return getHandler(
+                    data.methodsMap,
+                    method
+                )(
+                    move(request),
+                    getParams(match, data.pNames)
+                );
+            }
         }
 
-        for (auto const& [_, pNames, handler] : regex_handlers_) {
-            auto const& [verb, path] = _;
-            auto const& [reqVerb, reqPath] = vp;
-            
-            if (verb != reqVerb) {
-                continue;
-            }
-                       
-            if (smatch match; regex_match(reqPath, match, regex(path))) {
-                Params params;
-    
-                for (size_t i = 1; i < match.size(); ++i) {
-                    params[pNames[i - 1]] = match[i].str();
-                }
-
-                return handler(move(request), move(params));
-            }
-        }
+        //throw
     }
-    
-private:
-    std::map<VerbAndPath, Handler> handlers_{};
-    std::vector<RegexHandler> regex_handlers_{};
 };
 
 namespace AppLogic
@@ -567,11 +592,14 @@ HandlerManager handleManager{};
 void setHandlers() {
     using http::verb;
 
-    handleManager.setHandler(
+    handleManager.setHandlers(
+        "/auth",
         {
-            verb::post, "/auth"
-        },
-        AppLogic::User::authentication
+            {
+                verb::post,
+                AppLogic::User::authentication
+            }
+        }
     );
 
 }
