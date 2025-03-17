@@ -44,7 +44,6 @@ boost::format operator""_fmt(char const* cStr, std::size_t size) {
     return boost::format(string(cStr, size));
 }
 
-template <int CodesSeries>
 class HttpException
     : public std::exception
 {
@@ -52,18 +51,18 @@ class HttpException
     std::string message_;
 
 public:
-    HttpException(http::status statusCode, std::string const& message, std::string const& whose)
+    HttpException(std::string const& message, http::status statusCode, int codesSeries)
         : statusCode_(statusCode)
-        , message_(whose + " error:" + message)
+        , message_(message)
     {
-        auto diff = static_cast<int>(statusCode_) - CodesSeries;
+        auto code = static_cast<int>(statusCode_);
 
-        if (diff < 0 or diff >= 100) {
+        if (auto diff = code - codesSeries; diff < 0 or diff >= 100) {
             throw runtime_error(
                 (
                     "код ошибки %d не соответствует серии %d"_fmt
-                    % statusCode_
-                    % CodesSeries
+                    % code
+                    % codesSeries
                 ).str()
             );
         }
@@ -78,20 +77,112 @@ public:
     }
 };
 
-class ClientError
-    : public HttpException<400>
+struct ClientError
+    : public HttpException
 {
-    ClientError(http::status statusCode, std::string const& message_)
-        : HttpException(statusCode, message_, "client")
+    ClientError(std::string const& message, http::status statusCode)
+        : HttpException(
+            "client error: " + message,
+            statusCode,
+            400
+        )
     {}
 };
 
 
-class ServerError
-    : public HttpException<500>
+struct ServerError
+    : public HttpException
 {
-    ServerError(http::status statusCode, std::string const& message_)
-        : HttpException(statusCode, message_, "server")
+    ServerError(std::string const& message, http::status statusCode)
+        : HttpException(
+            "server error: " + message,
+            statusCode,
+            500
+        )
+    {}
+};
+
+
+struct BadRequest
+    : public ClientError
+{
+    BadRequest(std::string const& message)
+        : ClientError(
+            "bad request: " + message,
+            http::status::bad_request
+        )
+    {}
+};
+
+
+struct Unauthorized
+    : public ClientError
+{
+    Unauthorized(std::string const& message)
+        : ClientError(
+            "authorization required: " + message,
+            http::status::unauthorized
+        )
+    {}
+};
+
+struct Forbidden
+    : public ClientError
+{
+    Forbidden(std::string const& message)
+        : ClientError(
+            "not enough rights: " + message,
+            http::status::forbidden
+        )
+    {}
+};
+
+struct NotFound
+    : public ClientError
+{
+    NotFound(std::string const& resource)
+        : ClientError(
+            "resource " + resource + " was not found",
+            http::status::not_found
+        )
+    {}
+};
+
+
+struct MethodNotAllowed
+    : public ClientError
+{
+    MethodNotAllowed(http::verb method, std::string const& resource)
+        : ClientError(
+            (
+                "the request method %s is not standard for this resource: %s"_fmt
+                % to_string(method)
+                % resource
+            ).str(),
+            http::status::method_not_allowed
+        )
+    {}
+};
+
+struct Conflict
+    : public ClientError
+{
+    Conflict(std::string const& conflict)
+        : ClientError(
+            "conflict has arisen: " + conflict,
+            http::status::conflict
+        )
+    {}
+};
+
+struct InternalServerError
+    : public ServerError
+{
+    InternalServerError(std::string const& error)
+        : ServerError(
+            "internal server error: " + error,
+            http::status::internal_server_error
+        )
     {}
 };
 
@@ -120,11 +211,11 @@ private:
     std::vector<DataForRegexHandler> dataForRegexHandlers{};
 
 private:
-    Handler const& getHandler(MethodsMap const& methodsMap, Method method) const {
+    Handler const& getHandler(MethodsMap const& methodsMap, Method method, std::string const& resource) const {
         try {
             return methodsMap.at(method);
         } catch (out_of_range) {
-            // нет метода
+            throw MethodNotAllowed(method, resource);
         }
     }
 
@@ -136,6 +227,42 @@ private:
         }
 
         return params;
+    }
+
+    std::string match_(Request request) const {
+        using boost::urls::url;
+
+        auto method = request.method();
+        auto resource = url(request.target()).path();
+
+        try {
+            return getHandler(
+                resourcesMap.at(resource),
+                method,
+                resource
+            )(
+                move(request),
+                {}
+            );
+        } catch (out_of_range) {}
+
+        for (auto const& data : dataForRegexHandlers) {            
+            if (
+                smatch match;
+                regex_match(resource, match, data.resource)
+            ) {
+                return getHandler(
+                    data.methodsMap,
+                    method,
+                    resource
+                )(
+                    move(request),
+                    getParams(match, data.pNames)
+                );
+            }
+        }
+
+        throw NotFound(resource);
     }
 
 public:
@@ -154,38 +281,14 @@ public:
         return *this;
     }
 
-    string match(Request request) const {
-        using boost::urls::url;
-
-        auto method = request.method();
-        auto resource = url(request.target()).path();
-
+    std::string match(Request request) const {
         try {
-            return getHandler(
-                resourcesMap.at(resource),
-                method
-            )(
-                move(request),
-                {}
-            );
-        } catch (out_of_range) {}
-
-        for (auto const& data : dataForRegexHandlers) {            
-            if (
-                smatch match;
-                regex_match(resource, match, data.resource)
-            ) {
-                return getHandler(
-                    data.methodsMap,
-                    method
-                )(
-                    move(request),
-                    getParams(match, data.pNames)
-                );
-            }
+            return match_(move(request));
+        } catch(HttpException const& e) {
+            throw e;
+        } catch (exception const& e) {
+            throw InternalServerError(e.what());
         }
-
-        //throw
     }
 };
 
@@ -465,7 +568,7 @@ namespace AppLogic
 
         void checkPassword(string const& password) const {
             if (getPasswordHash(password, salt) != passwordHash) {
-                throw runtime_error(
+                throw Unauthorized(
                     "неверный пароль пользователя"
                 );
             }
@@ -474,35 +577,30 @@ namespace AppLogic
     private:
         static
         User const get(std::string const& login_, std::string const& password) {
-            try {
-                auto user_ = Logic::get().dbSession().exec(
-                    "SELECT * FROM users WHERE login = '%s';"_fmt
-                    % login_
-                ).front();
+            auto user_ = Logic::get().dbSession().exec(
+                "SELECT * FROM users WHERE login = '%s';"_fmt
+                % login_
+            ).front();
 
-                #define GET(field, dbField) .field = user_[#dbField].as<decltype(field)>()
+            #define GET(field, dbField) .field = user_[#dbField].as<decltype(field)>()
 
-                User user {
-                    GET(id, id),
-                    GET(roleId, role_id),
-                    GET(lastName, last_name),
-                    GET(firstName, first_name),
-                    GET(middleName, middle_name),
-                    GET(email, email),
-                    GET(login, login),
-                    GET(passwordHash, password_hash),
-                    GET(salt, salt),
-                    GET(isFirstPassword, is_first_password)
-                };
+            User user {
+                GET(id, id),
+                GET(roleId, role_id),
+                GET(lastName, last_name),
+                GET(firstName, first_name),
+                GET(middleName, middle_name),
+                GET(email, email),
+                GET(login, login),
+                GET(passwordHash, password_hash),
+                GET(salt, salt),
+                GET(isFirstPassword, is_first_password)
+            };
 
-                #undef GET
+            #undef GET
 
-                user.checkPassword(password);
-                return user;
-
-            } catch(exception const& e) {
-                cout << e.what() << endl;
-            }
+            user.checkPassword(password);
+            return user;
         }
         
     public:
@@ -516,7 +614,7 @@ namespace AppLogic
                     ).id
                 );
             } catch (out_of_range) {
-                throw runtime_error(
+                throw Unauthorized(
                     "в запросе не указан логин пользователя, либо пароль"
                 );
             }
@@ -609,45 +707,35 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
     using http::status;
     using http::field;
 
-    auto const response_template = [&] (status status_, std::string const& body) {
-        Response res{status_, req.version()};
+    auto const response_template = [
+        version = req.version(),
+        keepAlive = req.keep_alive()
+    ] (
+        status status_,
+        std::string const& body
+    ) {
+        Response res{status_, version};
 
         res.set(field::server, BOOST_BEAST_VERSION_STRING);
         res.set(field::content_type, "text/plain");
-        res.keep_alive(req.keep_alive());
-        res.body() = move(body);
+        res.keep_alive(keepAlive);
+        res.body() = body;
         res.prepare_payload();
 
         return res;
     };
 
-    auto const bad_request = [&] (std::string_view why) {
-        return response_template(
-            status::bad_request,
-            string(why)
-        );
-    };
-
-    auto const not_found = [&] (std::string_view target) {
-        return response_template(
-            status::not_found,
-            "The resource '" + string(target) + "' was not found."
-        );
-    };
-
-    auto const server_error = [&] (std::string_view what) {
-        return response_template(
-            status::internal_server_error,
-            "An error occurred: '" + string(what) + "'"
-        );
-    };
-
     cout << req.body() << endl;
 
-    return response_template(
-        status::ok,
-        handleManager.match(req)
-    );
+    try {
+        return response_template(
+            status::ok,
+            handleManager.match(req)
+        );
+    } catch (HttpException const& e) {
+        cerr << e.what() << endl;
+        return response_template(e.statusCode(), e.what());
+    }
 }
 
 //------------------------------------------------------------------------------
