@@ -589,7 +589,7 @@ struct InternalServerError
     struct User {
         using Id = int;
     
-    private:
+    public:
         Id id{};
         Role::Id role_id{};
 
@@ -642,6 +642,23 @@ struct InternalServerError
         User(Id id_, Transaction& txn)
             :User(getUserById(id_, txn))
         {}
+
+        #define SET(field) field(j[#field].get<decltype(field)>())
+        
+        User(nlohmann::json const& j)
+            : SET(id)
+            , SET(role_id)
+            , SET(last_name)
+            , SET(first_name)
+            , SET(middle_name)
+            , SET(email)
+            , SET(login)
+            , SET(password_hash)
+            , SET(salt)
+            , SET(is_first_password)
+        {}
+
+        #undef SET
 
         Role const& role() const {
             return Role::fromId(role_id);
@@ -714,7 +731,7 @@ struct InternalServerError
         }
 
         static
-        std::string getUserInfo(Parameters const& params, Request const& request, Transaction& txn) {
+        std::string getUser(Parameters const& params, Request const& request, Transaction& txn) {
             auto userId = stoi(params.get("user_id"));
             User client(request, txn);
 
@@ -767,6 +784,69 @@ struct InternalServerError
             throw Forbidden(
                 "пользователь должен быть администратором либо владельцем id"
             );
+        }
+    };
+
+    class Queries {
+        std::map<std::string, std::string> queries_{};
+
+    public:
+        Queries(Request const& request) {
+            url url_(request.target());
+
+            for (auto const& [name, value, _]: url_.encoded_params()) {
+                queries_[string(name)] = value;
+            }
+        }
+
+        std::string const& get(std::string const& name) const {
+            try {
+                return queries_.at(name);
+            } catch (out_of_range) {
+                throw BadRequest("параметра url с именем '%s' не найдено"_fmt % name);
+            }
+        }
+
+        bool empty() const noexcept {
+            return queries_.empty();
+        }
+    };
+
+    class Admin
+        : private User
+    {
+    public:
+        Admin(Request const& request, Transaction& txn)
+            : User(request, txn)
+        {
+            if (role() != Role::admin) {
+                throw Unauthorized("пользователь должен быть администратором");
+            }
+        }
+
+        static
+        std::string getUsers(Parameters const& _, Request const& request, Transaction& txn) {
+            Admin client(request, txn);
+            Queries queries(request);
+
+            auto res = [&] {
+                return queries.empty()
+                    ? txn.exec("SELECT * FROM get_users();")
+                    : txn.exec_params(
+                        "SELECT * FROM get_users_by_role($1);"
+                        , Role::fromId(
+                            stoi(queries.get("role_id"))
+                        ).id()
+                    );
+            }();
+
+            json j{};
+
+            for (auto const& row : res) {
+                j.push_back(User(row).toJson());
+            }
+
+            return j.dump();
         }
     };
 }
@@ -857,7 +937,7 @@ void setHandlers() {
         {
             {
                 verb::get,
-                AppLogic::User::getUserInfo
+                AppLogic::User::getUser
             }
         }
     )
@@ -870,6 +950,15 @@ void setHandlers() {
             {
                 verb::patch,
                 AppLogic::User::changePassword
+            }
+        }
+    )
+    .setHandlers(
+        "/users",
+        {
+            {
+                verb::get,
+                AppLogic::Admin::getUsers
             }
         }
     );
