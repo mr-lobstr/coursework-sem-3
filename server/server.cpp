@@ -41,6 +41,8 @@ using tcp = boost::asio::ip::tcp;
 using format = boost::format;
 using boost::urls::url;
 
+namespace AppLogic
+{
 
 boost::format operator""_fmt(char const* cStr, std::size_t size) {
     return boost::format(string(cStr, size));
@@ -89,6 +91,10 @@ struct ClientError
             400
         )
     {}
+
+    ClientError(boost::format const& fmt, http::status statusCode)
+        : ClientError(fmt.str(), statusCode)
+    {}
 };
 
 
@@ -102,6 +108,10 @@ struct ServerError
             500
         )
     {}
+
+    ServerError(boost::format const& fmt, http::status statusCode)
+        : ServerError(fmt.str(), statusCode)
+    {}
 };
 
 
@@ -113,6 +123,10 @@ struct BadRequest
             "bad request: " + message,
             http::status::bad_request
         )
+    {}
+
+    BadRequest(boost::format const& fmt)
+        : BadRequest(fmt.str())
     {}
 };
 
@@ -126,6 +140,10 @@ struct Unauthorized
             http::status::unauthorized
         )
     {}
+
+    Unauthorized(boost::format const& fmt)
+        : Unauthorized(fmt.str())
+    {}
 };
 
 struct Forbidden
@@ -137,6 +155,10 @@ struct Forbidden
             http::status::forbidden
         )
     {}
+
+    Forbidden(boost::format const& fmt)
+        : Forbidden(fmt.str())
+    {}
 };
 
 struct NotFound
@@ -144,12 +166,13 @@ struct NotFound
 {
     NotFound(std::string const& resource)
         : ClientError(
-            (
-                "resource \"%s\" was not found"_fmt
-                % resource
-            ).str(),
+            "resource '%s' was not found"_fmt % resource,
             http::status::not_found
         )
+    {}
+
+    NotFound(boost::format const& fmt)
+        : NotFound(fmt.str())
     {}
 };
 
@@ -191,103 +214,9 @@ struct InternalServerError
     {}
 };
 
+    using Transaction = pqxx::work;
 
-class HandlerManager {
-    using Self = HandlerManager;
 
-public:
-    using Request = http::request<http::string_body>;
-    using Params = std::map<std::string, std::string>;
-    using Handler = std::function<std::string(Request, Params)>;
-
-private:
-    using Method = http::verb;
-    using MethodsMap = std::map<Method, Handler>;
-    using ParamsNames = std::vector<std::string>;
-
-    struct DataForRegexHandler {
-        std::regex resource{};
-        ParamsNames pNames{};
-        MethodsMap methodsMap{};
-    };
-
-private:
-    std::map<std::string, MethodsMap> resourcesMap{};
-    std::vector<DataForRegexHandler> dataForRegexHandlers{};
-
-private:
-    Params getParams(std::smatch const& match, ParamsNames const& pNames) const {
-        Params params {
-            {"resource", match[0].str()}
-        };
-    
-        for (size_t i = 1; i < match.size(); ++i) {
-            params[pNames[i-1]] = match[i].str();
-        }
-
-        return params;
-    }
-
-    std::string match_(Request request) const {
-        auto method = request.method();
-        auto resource = url(request.target()).path();
-
-        auto const handlerCall = [&] (auto methodsMap, Params params) {
-            try {
-                return methodsMap.at(method)(
-                    move(request),
-                    move(params)
-                );
-            } catch (out_of_range) {
-                throw MethodNotAllowed(method, resource);
-            }
-        };
-
-        try {
-            return handlerCall(resourcesMap.at(resource), {});
-        } catch (out_of_range) {}
-
-        for (auto const& data : dataForRegexHandlers) {            
-            if (smatch match; regex_match(resource, match, data.resource)) {
-                return handlerCall(
-                    data.methodsMap,
-                    getParams(match, data.pNames)
-                );
-            }
-        }
-
-        throw NotFound(resource);
-    }
-
-public:
-    Self& setHandlers(std::string resource, MethodsMap methodsMap) {
-        resourcesMap[move(resource)] = move(methodsMap);
-        return *this;
-    }
-
-    Self& setHandlers(std::regex resource, ParamsNames pNames, MethodsMap methodsMap) {
-        dataForRegexHandlers.push_back({
-            move(resource),
-            move(pNames),
-            move(methodsMap)
-        });
-
-        return *this;
-    }
-
-    std::string match(Request request) const {
-        try {
-            return match_(move(request));
-        } catch(HttpException const& e) {
-            throw e;
-        } catch (exception const& e) {
-            throw InternalServerError(e.what());
-        }
-    }
-};
-
-namespace AppLogic
-{
     struct Config {
         std::string database{};
         std::string user{};
@@ -313,47 +242,6 @@ namespace AppLogic
             #undef GET
         }
     };
-
-
-    class DatabaseSession {
-        pqxx::connection connection_;
-        pqxx::work work_;
-    
-    private:
-        static
-        std::string getOptions(Config const& config) {
-            return (
-                "dbname=%s user=%s password=%s host=%s port=%d"_fmt
-                % config.database
-                % config.user
-                % config.password
-                % config.host
-                % config.port
-            ).str();
-        }
-    
-    public:
-        using Result = pqxx::result; 
-
-    public:
-        DatabaseSession(Config const& config)
-            : connection_(getOptions(config))
-            , work_(connection_)
-        {}
-
-        ~DatabaseSession() {
-            work_.commit();
-        }
-
-        Result exec(std::string const& query) {
-            return work_.exec(query);
-        }
-
-        Result exec(boost::format const& query) {
-            return work_.exec(query.str());
-        }
-    };
-
 
     class Role {
     public:
@@ -404,13 +292,19 @@ namespace AppLogic
         friend class Logic;
 
         static
-        DatabaseSession::Result getRoles(DatabaseSession& session) {
-            return session.exec("SELECT * FROM roles;");
+        pqxx::result getRoles(Transaction& transaction) {
+            return transaction.exec("SELECT * FROM roles;");
         }
 
         static
-        void setRolesId(DatabaseSession& session) {
-            for (auto const& row : getRoles(session)) {              
+        void setRolesId(Transaction& transaction) {
+            auto res = getRoles(transaction);
+
+            if (res.size() != rolesRegistry.size()) throw runtime_error(
+                "неверное количество зарегестрированных ролей"
+            );
+
+            for (auto const& row : res) {              
                 auto [id, name] = row.as<int, string>();
                     
                 try {
@@ -422,7 +316,7 @@ namespace AppLogic
         }
 
         static
-        void insertRoles(DatabaseSession& session) {
+        void insertRoles(Transaction& transaction) {
             if (rolesRegistry.empty()) throw runtime_error(
                 "нет зарегистрированных ролей"
             );
@@ -434,7 +328,7 @@ namespace AppLogic
             }
             
             query.back() = ';';
-            session.exec(query);
+            transaction.exec(query);
         }
 
     public:
@@ -468,10 +362,65 @@ namespace AppLogic
     ROLE_REGISTRATION(teacher);
     ROLE_REGISTRATION(student);
 
+    class Parameters {
+        std::map<std::string, std::string> params_{};
+        std::string resource_{};
 
+    public:
+        using Names = std::vector<std::string>;
+
+    public:
+        Parameters(std::string const& resource)
+            : resource_(resource)
+        {}
+
+        Parameters(Names const& names, std::smatch const& match)
+            : resource_(match[0].str())
+        {
+            if (match.size() - 1 != names.size()) throw runtime_error(
+                "неверное количество имён параметров для " + resource_
+            );
+
+            for (size_t i = 1; i < match.size(); ++i) {
+                params_[names[i-1]] = match[i].str();
+            }
+        }
+
+        std::string const& resource() const noexcept {
+            return resource_;
+        }
+
+        std::string const& get(std::string const& name) const {
+            try {
+                return params_.at(name);
+            } catch (out_of_range) {
+                throw runtime_error("параметр \'" + name + "\' не найден");
+            }
+        }
+    };
+
+    using Request = http::request<http::string_body>;
+    using Handler = std::function<
+        std::string(Parameters const&, Request const&, Transaction&)
+    >;
+
+    
     class Logic {
         Config config_;
-        DatabaseSession session_;
+        pqxx::connection connection_;
+
+    private:
+        static
+        std::string connectOptions(Config const& config) {
+            return (
+                "dbname=%s user=%s password=%s host=%s port=%d"_fmt
+                % config.database
+                % config.user
+                % config.password
+                % config.host
+                % config.port
+            ).str();
+        }
 
     private:
         Logic& operator=(Logic const&) = delete;
@@ -482,18 +431,21 @@ namespace AppLogic
         explicit
         Logic(Config config)
             : config_(move(config))
-            , session_(config_)
+            , connection_(connectOptions(config_))
         {
-            if (Role::getRoles(session_).empty()) {
-                Role::insertRoles(session_);
+            Transaction txn(connection_);
+            
+            if (Role::getRoles(txn).empty()) {
+                Role::insertRoles(txn);
             }
         
-            Role::setRolesId(session_);
+            Role::setRolesId(txn);
+            txn.commit();
         }
     
     public:
-        DatabaseSession& dbSession() noexcept {
-            return session_;
+        pqxx::connection& connection() noexcept {
+            return connection_;
         }
 
         Config const& config() const noexcept {
@@ -534,10 +486,110 @@ namespace AppLogic
         }
     };
 
+    class HandlerManager {
+        using Self = HandlerManager;
+
+        using PNames = Parameters::Names;
+        using Method = http::verb;    
+        using Handlers = std::map<Method, Handler>;
+
+        struct DataForRegex {
+            PNames pNames{};
+            Handlers handlers{};
+        };
+    
+        struct RegexResources {
+            std::regex pattern{};
+            DataForRegex data{};
+        };
+
+        struct DataForCall {
+            Handlers const& handlers;
+            Parameters params;
+            Method method;
+        };
+    
+    private:
+        std::map<std::string, Handlers> resources_{};
+        std::vector<RegexResources> regexResources_{};
+
+    private:
+        DataForCall getDataForCall(Request const& request) const {
+            auto method = request.method();
+            auto resource = url(request.target()).path();
+
+            try {
+                return {
+                    resources_.at(resource),
+                    Parameters(resource),
+                    method
+                };
+            } catch (out_of_range) {}
+
+            for (auto const& [pattern, data] : regexResources_) {            
+                if (smatch match; regex_match(resource, match, pattern)) {
+                    return {
+                        data.handlers,
+                        Parameters(data.pNames, match),
+                        method
+                    };
+                }
+            }
+
+            throw NotFound(resource);
+        }
+    
+        Handler const& getHandler(DataForCall const& data) const {
+            auto& [handlers, params, method] = data;
+
+            try {
+                return handlers.at(method);
+            } catch (out_of_range) {
+                throw MethodNotAllowed(method, params.resource());
+            }
+        }
+    
+    public:
+        Self& setHandlers(std::string resource, Handlers handlers) {
+            resources_[move(resource)] = move(handlers);
+            return *this;
+        }
+    
+        Self& setHandlers(std::regex resource, PNames pNames, Handlers handlers) {
+            regexResources_.push_back({
+                move(resource),
+                {
+                    move(pNames),
+                    move(handlers)
+                }
+            });
+    
+            return *this;
+        }
+    
+        std::string handle(Request const& request) const {
+            try {
+                auto data = getDataForCall(request);
+                auto& handler = getHandler(data);
+                
+                Transaction txn(Logic::get().connection());
+                auto res = handler(data.params, request, txn);
+                txn.commit();
+                return res;
+
+            } catch(HttpException const& e) {
+                throw e;
+            } catch (runtime_error const& e) {
+                cerr << e.what() << endl;
+                throw InternalServerError("");
+            }
+        }
+    };
+    
     struct User {
         using Id = int;
     
-    public:
+    private:
         Id id{};
         Role::Id role_id{};
 
@@ -555,15 +607,49 @@ namespace AppLogic
     private:
         void checkPassword(string const& password) const {
             if (getPasswordHash(password, salt) != password_hash) {
-                throw Unauthorized(
-                    "неверный пароль пользователя"
-                );
+                throw Unauthorized("неверный пароль пользователя");
+            }
+        }
+    
+    public:
+        #define SET(field) field(ref[#field].as<decltype(field)>())
+
+        User(pqxx::result::reference const& ref)
+            : SET(id)
+            , SET(role_id)
+            , SET(last_name)
+            , SET(first_name)
+            , SET(middle_name)
+            , SET(email)
+            , SET(login)
+            , SET(password_hash)
+            , SET(salt)
+            , SET(is_first_password)
+        {}
+
+        #undef SET
+
+        User(Request const& request, Transaction& txn)
+            : User(getUserByLogin(request, txn))
+        {
+            try {
+                checkPassword(request.at("X-User-Password"));
+            } catch (out_of_range) {
+                throw Unauthorized("не указан пароль пользователя");
             }
         }
 
-        nlohmann::json toJson() const {
-            #define SET(field) {#field, field}
+        User(Id id_, Transaction& txn)
+            :User(getUserById(id_, txn))
+        {}
 
+        Role const& role() const {
+            return Role::fromId(role_id);
+        }
+
+        #define SET(field) {#field, field}
+
+        nlohmann::json toJson() const {
             return json {
                 SET(id),
                 SET(role_id),
@@ -576,91 +662,110 @@ namespace AppLogic
                 SET(salt),
                 SET(is_first_password)
             };
-            
-            #undef SET
         }
 
+        #undef SET
+
     private:
+        static
+        pqxx::result::reference getUserByLogin(Request const& request, Transaction& txn) {
+            try {
+                string login_ = request.at("X-User-Login");
+                auto res = txn.exec_params("SELECT * FROM get_user_by_login2($1);", login_);
+
+                if (res.empty()) {
+                    throw NotFound("user with login = %s"_fmt % login_);
+                }
+
+                return res.front();
+            } catch (out_of_range) {
+                throw Unauthorized("не указан логин пользователя");
+            }
+        }
+
+        static
+        pqxx::result::reference getUserById(Id id_, Transaction& txn) {
+            auto res = txn.exec_params("SELECT * FROM get_user_by_id($1);", id_);
+
+            if (res.empty()) {
+                throw NotFound("user with id = %d"_fmt % id_);
+            }
+
+            return res.front();
+        }
+
         static
         std::string getPasswordHash(std::string const& password, std::string const& salt) {
             return (
                 "%x"_fmt % hash<string>{}(salt + password)
             ).str();
+
         }
 
         static
-        User fromResultRef(DatabaseSession::Result::reference const& ref) {
-            #define GET(field) .field = ref[#field].as<decltype(field)>()
-            
-            return {
-                GET(id),
-                GET(role_id),
-                GET(last_name),
-                GET(first_name),
-                GET(middle_name),
-                GET(email),
-                GET(login),
-                GET(password_hash),
-                GET(salt),
-                GET(is_first_password)
-            };
-
-            #undef GET
-        }
-
-        static
-        User getAndAuth(HandlerManager::Request const& request) {
-            try {
-                auto login_ = request.at("X-User-Login");
-                auto password = request.at("X-User-Password");
-
-                auto user = fromResultRef(
-                    Logic::get().dbSession().exec(
-                        "SELECT * FROM users WHERE login = '%s';"_fmt
-                        % login_
-                    ).front()
-                );
-
-                user.checkPassword(password);
-                return user;
-            } catch (out_of_range) {
-                throw Unauthorized(
-                    "в запросе не указан логин пользователя, либо пароль"
-                );
-            }
+        std::string genSalt() {
+            return "1234567";
         }
         
     public:
         static
-        std::string authentication(HandlerManager::Request request, HandlerManager::Params _) {
-            return to_string(getAndAuth(request).id);
+        std::string authentication(Parameters const& _, Request const& request, Transaction& txn) {
+            return to_string(User(request, txn).id);
         }
 
         static
-        std::string getUserInfo(HandlerManager::Request request, HandlerManager::Params params) {
-            auto userId = stoi(params["user_id"]);
-            auto client = getAndAuth(request);
+        std::string getUserInfo(Parameters const& params, Request const& request, Transaction& txn) {
+            auto userId = stoi(params.get("user_id"));
+            User client(request, txn);
 
             if (client.id == userId) {
                 return client.toJson().dump();
             }
 
-            if (Role::fromId(client.role_id) == Role::admin) {
-                auto res = Logic::get().dbSession().exec(
-                    "SELECT * FROM users WHERE id = '%s';"_fmt
-                    % userId
-                );
-
-                if (not res.empty()) {
-                    return fromResultRef(res.front()).toJson().dump();
-                }
-
-                throw NotFound(params["resource"]);
+            if (client.role() == Role::admin) {
+                return User(userId, txn).toJson().dump();
             }
 
             throw Forbidden(
-                "для выполнения данного запроса, пользователь должен быть администратором,"
-                "либо запрашивать информацию о самом себе"
+                "пользователь должен быть администратором либо владельцем id"
+            );
+        }
+
+        static
+        std::string changePassword(Parameters const& params, Request const& request, Transaction& txn) {
+            auto userId = stoi(params.get("user_id"));
+            User client(request, txn);
+            
+            auto newPassword = json::parse(request.body())["new_password"].get<string>();
+            auto newSalt = genSalt();
+            auto newPasswordHash = getPasswordHash(newPassword, newSalt);
+
+            auto changeQuery = [&] (bool adminAction) {
+                txn.exec_params(
+                    "CALL change_password($1, $2, $3, $4);",
+                    newPasswordHash,
+                    newSalt,
+                    adminAction,
+                    userId
+                );
+            };
+
+            if (client.id == userId) {
+                changeQuery(false);
+                return "";
+            }
+
+            if (client.role() == Role::admin) {
+                if (not client.is_first_password) {
+                    throw Forbidden("пользователь изменил пароль самостоятельно");
+                }
+
+                changeQuery(true);
+                return "";
+            }
+
+            throw Forbidden(
+                "пользователь должен быть администратором либо владельцем id"
             );
         }
     };
@@ -729,7 +834,7 @@ path_cat(
     return result;
 }
 
-HandlerManager handleManager{};
+AppLogic::HandlerManager handleManager{};
 
 void setHandlers() {
     using http::verb;
@@ -755,6 +860,18 @@ void setHandlers() {
                 AppLogic::User::getUserInfo
             }
         }
+    )
+    .setHandlers(
+        regex("/users/(\\d+)/password"),
+        {
+            "user_id"
+        },
+        {
+            {
+                verb::patch,
+                AppLogic::User::changePassword
+            }
+        }
     );
 
 }
@@ -764,18 +881,12 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
     using http::status;
     using http::field;
 
-    auto const response_template = [
-        version = req.version(),
-        keepAlive = req.keep_alive()
-    ] (
-        status status_,
-        std::string const& body
-    ) {
-        Response res{status_, version};
+    auto const response_template = [&] (status status_, std::string const& body) {
+        Response res{status_, req.version()};
 
         res.set(field::server, BOOST_BEAST_VERSION_STRING);
-        res.set(field::content_type, "text/plain");
-        res.keep_alive(keepAlive);
+        res.set(field::content_type, "application/json");
+        res.keep_alive(req.keep_alive());
         res.body() = body;
         res.prepare_payload();
 
@@ -787,11 +898,14 @@ http::message_generator handle_request(http::request<http::string_body>&& req) {
     try {
         return response_template(
             status::ok,
-            handleManager.match(req)
+            handleManager.handle(req)
         );
-    } catch (HttpException const& e) {
+    } catch (AppLogic::HttpException const& e) {
         cerr << e.what() << endl;
-        return response_template(e.statusCode(), e.what());
+        return response_template(
+            e.statusCode(), 
+            json{{"error", e.what()}}.dump()
+        );
     }
 }
 
@@ -962,6 +1076,8 @@ int main(int argc, char* argv[]) {
         "1"
     };
 
+    try {
+
     auto const address = net::ip::make_address(argv2[1]);
     auto const port = static_cast<unsigned short>(std::atoi(argv2[2]));
     auto const threads_cnt = std::max<int>(1, std::atoi(argv2[3]));
@@ -994,18 +1110,24 @@ int main(int argc, char* argv[]) {
     // cout << ("%x"_fmt % hash<string>{}("1234"s + "1234"s)).str() << endl;
     
         //  return 0;
+        for (auto& th : threads) {
+            th = thread(
+                [&ioc] { ioc.run(); }
+            );
+        }
 
-    for (auto& th : threads) {
-        th = thread(
-            [&ioc] { ioc.run(); }
-        );
-    }
 
     ioc.run();
 
     for (auto& th : threads) {
         th.join();
     };
+
+    } catch (boost::system::system_error const& e) {
+        cout << e.what() << endl;
+    } catch (...) {
+        cout << "aaaaaaa";
+    }
 
     return EXIT_SUCCESS;
 }
