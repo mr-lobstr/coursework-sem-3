@@ -1132,6 +1132,16 @@ auto get(pqxx::result const& res, std::string const& name) {
             
             return "";
         }
+
+        DEF_HANDLER(delete_) {
+            User::authentication(request, txn).authorize({
+                Role::admin
+            });
+
+            txn.exec_params("CALL delete_faculty($1)", params.get("faculty_id"));
+            
+            return "";
+        }
     };
 }
 
