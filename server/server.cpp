@@ -146,18 +146,18 @@ struct Unauthorized
     {}
 };
 
-struct Forbidden
+struct NotEnoughRights
     : public ClientError
 {
-    Forbidden(std::string const& message)
+    NotEnoughRights(std::string const& message)
         : ClientError(
             "not enough rights: " + message,
             http::status::forbidden
         )
     {}
 
-    Forbidden(boost::format const& fmt)
-        : Forbidden(fmt.str())
+    NotEnoughRights(boost::format const& fmt)
+        : NotEnoughRights(fmt.str())
     {}
 };
 
@@ -201,6 +201,10 @@ struct Conflict
             http::status::conflict
         )
     {}
+
+    Conflict(boost::format const& fmt)
+        : Conflict(fmt.str())
+    {}
 };
 
 struct InternalServerError
@@ -213,6 +217,56 @@ struct InternalServerError
         )
     {}
 };
+
+template <class T = std::string>
+auto get(nlohmann::json const& j, std::string const& name) {
+    try {
+        return j.at(name).get<T>();
+    } catch (nlohmann::json::out_of_range) {
+        throw std::out_of_range(
+            ("значение с ключом '%s' не найдено"_fmt % name).str()
+        );
+    } catch (nlohmann::json::type_error const& e) {
+        throw runtime_error(
+            ("for '%s': %s"_fmt % name % e.what()).str()
+        );
+    }
+}
+
+template <class T = std::string>
+auto getOr(nlohmann::json const& j, std::string const& name, T const& other) {
+    try {
+        return j.at(name).get<T>();
+    } catch (nlohmann::json::out_of_range) {
+        return other;
+    } catch (nlohmann::json::type_error const& e) {
+        throw runtime_error(
+            ("for '%s': %s"_fmt % name % e.what()).str()
+        );
+    }
+}
+
+template <class T = std::string>
+auto get(pqxx::result::reference const& row, std::string const& name) {
+    try {
+        return row.at(name).as<T>();
+    } catch (std::out_of_range) {
+        throw std::out_of_range(
+            ("столбец '%s' не найден"_fmt % name).str()
+        );
+    }
+}
+
+template <class T = std::string>
+auto get(pqxx::result const& res, std::string const& name) {
+    if (res.size() != 1) {
+        throw std::runtime_error(
+            ("ожидалась 1 строка, а не %d"_fmt % res.size()).str()
+        );
+    }
+
+    return get<T>(res.front(), name);
+}
 
     using Transaction = pqxx::work;
 
@@ -227,19 +281,15 @@ struct InternalServerError
     public:
         static
         Config read(std::istream& configIn) {
-            auto jsonConfig = json::parse(configIn);
-
-            #define GET(field) .field = jsonConfig[#field].get<decltype(field)>()
+            auto jConfig = json::parse(configIn);
 
             return {
-                GET(database),
-                GET(user),
-                GET(password),
-                GET(host),
-                GET(port),
+                get(jConfig, "database"),
+                get(jConfig, "user"),
+                get(jConfig, "password"),
+                get(jConfig, "host"),
+                get<int>(jConfig, "port")
             };
-
-            #undef GET
         }
     };
 
@@ -248,27 +298,35 @@ struct InternalServerError
         using Id = int;
     
     private:
-        Id id_ = -1;
-        std::string name_;
+        map<std::string, Id>::const_iterator it{};
     
     private:
-        Role(string name)
-            : name_(move(name))
-        {
-            rolesRegistry[name_] = this;
+        explicit
+        Role(string name) {
+            auto [it_, succes] = rolesRegistry.try_emplace(move(name), -1);
+
+            if (succes) {
+                it = it_;
+            }
         }
 
-        Role& operator=(Role const&) = delete;
-        Role& operator=(Role&&) = delete;
+        explicit
+        Role(decltype(it) it_)
+            : it(it_)
+        {}
 
     public:
-        ~Role() {
-            rolesRegistry.erase(name_);
-        }
+        Role(Role&&) noexcept = default;
+        Role(Role const&) noexcept = default;
+
+        Role& operator=(Role&&) noexcept = default;
+        Role& operator=(Role const&) noexcept = default;
+
+        ~Role() noexcept = default;
 
         friend
         bool operator==(Role const& lhs, Role const& rhs) noexcept {
-            return lhs.id() == lhs.id();
+            return lhs.it == rhs.it;
         }
 
         friend
@@ -277,15 +335,15 @@ struct InternalServerError
         }
 
         Id id() const {
-            if (id_ == -1) throw runtime_error(
+            if (it->second == -1) throw runtime_error(
                 "id не был назначен"
             );
 
-            return id_;
+            return it->second;
         }
 
         string const& name() const {
-            return name_;
+            return it->first;
         }
     
     private:
@@ -300,15 +358,15 @@ struct InternalServerError
         void setRolesId(Transaction& transaction) {
             auto res = getRoles(transaction);
 
-            if (res.size() != rolesRegistry.size()) throw runtime_error(
-                "неверное количество зарегестрированных ролей"
-            );
+            if (res.size() != rolesRegistry.size()) {
+                throw runtime_error("неверное количество зарегестрированных ролей");
+            }
 
             for (auto const& row : res) {              
                 auto [id, name] = row.as<int, string>();
                     
                 try {
-                    rolesRegistry.at(name)->id_ = id;
+                    rolesRegistry.at(name) = id;
                 } catch (out_of_range) {
                     throw runtime_error("неизвестное имя роли: " + name);
                 };
@@ -317,9 +375,9 @@ struct InternalServerError
 
         static
         void insertRoles(Transaction& transaction) {
-            if (rolesRegistry.empty()) throw runtime_error(
-                "нет зарегистрированных ролей"
-            );
+            if (rolesRegistry.empty()) {
+                throw runtime_error("нет зарегистрированных ролей");
+            }
             
             string query = "INSERT INTO roles (name) VALUES ";
 
@@ -333,20 +391,20 @@ struct InternalServerError
 
     public:
         static
-        Role const& fromId(Id id) {
-            for (auto& [_, rolePtr] : rolesRegistry) {
-                if (rolePtr->id_ == id) {
-                    return *rolePtr;
-                }
+        Role fromId(Id id) {
+            auto it = find_if(rolesRegistry.cbegin(), rolesRegistry.cend(), [&] (auto pr) {
+                return pr.second == id;
+            });
+
+            if (it != rolesRegistry.cend()) {
+                return Role(it);
             }
 
-            throw runtime_error(
-                "не зарегистрированно роли с id = " + to_string(id)
-            );
+            throw runtime_error("не зарегистрированно роли с id = " + to_string(id));
         }
     
     private:
-        static std::map<std::string, Role*> rolesRegistry;
+        static std::map<std::string, Id> rolesRegistry;
             
     public:
         static Role admin;
@@ -354,7 +412,7 @@ struct InternalServerError
         static Role student;
     };
 
-    map<string, Role*> Role::rolesRegistry{};
+    map<string, Role::Id> Role::rolesRegistry{};
     
     #define ROLE_REGISTRATION(name) AppLogic::Role AppLogic::Role::name(#name);
 
@@ -410,28 +468,26 @@ struct InternalServerError
         pqxx::connection connection_;
 
     private:
-        static
-        std::string connectOptions(Config const& config) {
-            return (
-                "dbname=%s user=%s password=%s host=%s port=%d"_fmt
-                % config.database
-                % config.user
-                % config.password
-                % config.host
-                % config.port
-            ).str();
-        }
-
-    private:
         Logic& operator=(Logic const&) = delete;
         Logic& operator=(Logic&&) = delete;
 
         friend class std::optional<Logic>;
 
         explicit
-        Logic(Config config)
-            : config_(move(config))
-            , connection_(connectOptions(config_))
+        Logic(Config const& config)
+            : config_(config)
+            , connection_(
+                [&] {
+                    return (
+                        "dbname=%s user=%s password=%s host=%s port=%d"_fmt
+                        % config.database
+                        % config.user
+                        % config.password
+                        % config.host
+                        % config.port
+                    ).str();
+                }()
+            )
         {
             Transaction txn(connection_);
             
@@ -579,214 +635,14 @@ struct InternalServerError
 
             } catch(HttpException const& e) {
                 throw e;
-            } catch (runtime_error const& e) {
+            } catch (exception const& e) {
                 cerr << e.what() << endl;
                 throw InternalServerError("");
             }
         }
     };
+
     
-    struct User {
-        using Id = int;
-    
-    public:
-        Id id{};
-        Role::Id role_id{};
-
-        std::string last_name{};
-        std::string first_name{};
-        std::string middle_name{};
-
-        std::string email{};
-        std::string login{};
-        std::string password_hash{};
-        std::string salt{};
-
-        bool is_first_password{};
-
-    private:
-        void checkPassword(string const& password) const {
-            if (getPasswordHash(password, salt) != password_hash) {
-                throw Unauthorized("неверный пароль пользователя");
-            }
-        }
-    
-    public:
-        #define SET(field) field(ref[#field].as<decltype(field)>())
-
-        User(pqxx::result::reference const& ref)
-            : SET(id)
-            , SET(role_id)
-            , SET(last_name)
-            , SET(first_name)
-            , SET(middle_name)
-            , SET(email)
-            , SET(login)
-            , SET(password_hash)
-            , SET(salt)
-            , SET(is_first_password)
-        {}
-
-        #undef SET
-
-        User(Request const& request, Transaction& txn)
-            : User(getUserByLogin(request, txn))
-        {
-            try {
-                checkPassword(request.at("X-User-Password"));
-            } catch (out_of_range) {
-                throw Unauthorized("не указан пароль пользователя");
-            }
-        }
-
-        User(Id id_, Transaction& txn)
-            :User(getUserById(id_, txn))
-        {}
-
-        #define SET(field) field(j[#field].get<decltype(field)>())
-        
-        User(nlohmann::json const& j)
-            : SET(id)
-            , SET(role_id)
-            , SET(last_name)
-            , SET(first_name)
-            , SET(middle_name)
-            , SET(email)
-            , SET(login)
-            , SET(password_hash)
-            , SET(salt)
-            , SET(is_first_password)
-        {}
-
-        #undef SET
-
-        Role const& role() const {
-            return Role::fromId(role_id);
-        }
-
-        #define SET(field) {#field, field}
-
-        nlohmann::json toJson() const {
-            return json {
-                SET(id),
-                SET(role_id),
-                SET(last_name),
-                SET(first_name),
-                SET(middle_name),
-                SET(email),
-                SET(login),
-                SET(password_hash),
-                SET(salt),
-                SET(is_first_password)
-            };
-        }
-
-        #undef SET
-
-    private:
-        static
-        pqxx::result::reference getUserByLogin(Request const& request, Transaction& txn) {
-            try {
-                string login_ = request.at("X-User-Login");
-                auto res = txn.exec_params("SELECT * FROM get_user_by_login2($1);", login_);
-
-                if (res.empty()) {
-                    throw NotFound("user with login = %s"_fmt % login_);
-                }
-
-                return res.front();
-            } catch (out_of_range) {
-                throw Unauthorized("не указан логин пользователя");
-            }
-        }
-
-        static
-        pqxx::result::reference getUserById(Id id_, Transaction& txn) {
-            auto res = txn.exec_params("SELECT * FROM get_user_by_id($1);", id_);
-
-            if (res.empty()) {
-                throw NotFound("user with id = %d"_fmt % id_);
-            }
-
-            return res.front();
-        }
-
-        static
-        std::string getPasswordHash(std::string const& password, std::string const& salt) {
-            return (
-                "%x"_fmt % hash<string>{}(salt + password)
-            ).str();
-
-        }
-
-        static
-        std::string genSalt() {
-            return "1234567";
-        }
-        
-    public:
-        static
-        std::string authentication(Parameters const& _, Request const& request, Transaction& txn) {
-            return to_string(User(request, txn).id);
-        }
-
-        static
-        std::string getUser(Parameters const& params, Request const& request, Transaction& txn) {
-            auto userId = stoi(params.get("user_id"));
-            User client(request, txn);
-
-            if (client.id == userId) {
-                return client.toJson().dump();
-            }
-
-            if (client.role() == Role::admin) {
-                return User(userId, txn).toJson().dump();
-            }
-
-            throw Forbidden(
-                "пользователь должен быть администратором либо владельцем id"
-            );
-        }
-
-        static
-        std::string changePassword(Parameters const& params, Request const& request, Transaction& txn) {
-            auto userId = stoi(params.get("user_id"));
-            User client(request, txn);
-            
-            auto newPassword = json::parse(request.body())["new_password"].get<string>();
-            auto newSalt = genSalt();
-            auto newPasswordHash = getPasswordHash(newPassword, newSalt);
-
-            auto changeQuery = [&] (bool adminAction) {
-                txn.exec_params(
-                    "CALL change_password($1, $2, $3, $4);",
-                    newPasswordHash,
-                    newSalt,
-                    adminAction,
-                    userId
-                );
-            };
-
-            if (client.id == userId) {
-                changeQuery(false);
-                return "";
-            }
-
-            if (client.role() == Role::admin) {
-                if (not client.is_first_password) {
-                    throw Forbidden("пользователь изменил пароль самостоятельно");
-                }
-
-                changeQuery(true);
-                return "";
-            }
-
-            throw Forbidden(
-                "пользователь должен быть администратором либо владельцем id"
-            );
-        }
-    };
-
     class Queries {
         std::map<std::string, std::string> queries_{};
 
@@ -812,26 +668,259 @@ struct InternalServerError
         }
     };
 
-    class Admin
-        : private User
-    {
-    public:
-        Admin(Request const& request, Transaction& txn)
-            : User(request, txn)
-        {
-            if (role() != Role::admin) {
-                throw Unauthorized("пользователь должен быть администратором");
+    struct User {
+        using Id = int;
+        friend class Admin;
+
+    protected:
+        Id id{};
+        Role::Id role_id{};
+
+        std::string last_name{};
+        std::string first_name{};
+        std::string middle_name{};
+
+        std::string email{};
+        std::string login{};
+        std::string password_hash{};
+        std::string salt{};
+
+        bool is_first_password{};
+
+    private:
+        void checkPassword(string const& password) const {
+            if (hash(password, salt) != password_hash) {
+                throw Unauthorized("неверный пароль пользователя");
             }
         }
 
+        void resetPassword(string const& newPassword) {
+            salt = genSalt();
+            password_hash = hash(newPassword, salt);
+        }
+    
+    public:
+        #define GET(field) field(get<decltype(field)>(ref, #field))
+
+        explicit
+        User(pqxx::result::reference const& ref)
+            : GET(id)
+            , GET(role_id)
+            , GET(last_name)
+            , GET(first_name)
+            , GET(middle_name)
+            , GET(email)
+            , GET(login)
+            , GET(password_hash)
+            , GET(salt)
+            , GET(is_first_password)
+        {}
+
+        #undef GET
+
+        explicit
+        User(pqxx::result const& res)
+            : User(
+                [&] {
+                    if (res.size() != 1) {
+                        throw std::runtime_error(
+                            ("ожидалась 1 строка, а не %d"_fmt % res.size()).str()
+                        );
+                    }
+
+                    return res.front();
+                }()
+            )
+        {}
+
+        #define SET(field) field(get<decltype(field)>(j, #field))
+        #define SET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+        
+        explicit
+        User(nlohmann::json const& j)
+            : SET_OR(id, -1)
+            , SET(role_id)
+            , SET(last_name)
+            , SET(first_name)
+            , SET(middle_name)
+            , SET(email)
+            , SET(login)
+            , SET_OR(password_hash, "")
+            , SET_OR(salt, "")
+            , SET_OR(is_first_password, true)
+        {}
+
+        #undef SET_OR
+        #undef SET
+
+
+        Role role() const {
+            return Role::fromId(role_id);
+        }
+
+        #define SET(field) {#field, field}
+
+        nlohmann::json toJson() const {
+            return json {
+                SET(id),
+                SET(role_id),
+                SET(last_name),
+                SET(first_name),
+                SET(middle_name),
+                SET(email),
+                SET(login),
+                SET(password_hash),
+                SET(salt),
+                SET(is_first_password)
+            };
+        }
+
+        #undef SET
+
+        struct IMyself {
+            Id id;
+
+            IMyself(Id id_): id(id_) {}
+        };
+
+        using SubjectWithRights = std::variant<Role, IMyself>;
+
+        void authorize(std::initializer_list<SubjectWithRights> subjects) const {
+            for (auto& subject : subjects) {
+                if (
+                    auto i = subject.index();
+                    i == 0 ? get<Role>(subject) == role()
+                  : i == 1 ? get<IMyself>(subject).id == id
+                  : false
+                ) {
+                    return;
+                }
+            }
+
+            throw NotEnoughRights("for role '%s'"_fmt % role().name());
+        }
+
+    private:
         static
-        std::string getUsers(Parameters const& _, Request const& request, Transaction& txn) {
-            Admin client(request, txn);
+        User getById_(Id userId, Transaction& txn) {
+            auto res = txn.exec_params("SELECT * FROM get_user_by_id($1);", userId);
+
+            if (res.empty()) {
+                throw NotFound("user with id = %d"_fmt % userId);
+            }
+
+            return User(res);
+        }
+
+        static
+        std::string hash(std::string const& password, std::string const& salt) {
+            return (
+                "%x"_fmt % std::hash<string>{}(salt + password)
+            ).str();
+
+        }
+
+        static
+        std::string genSalt() {
+            return "1234567";
+        }
+
+    public:
+        static
+        User authentication(Request const& request, Transaction& txn) {
+            auto [login_, password] = [&] {
+                try {
+                    return make_pair(
+                        request.at("X-User-Login"),
+                        request.at("X-User-Password")
+                    );
+                } catch (out_of_range) {
+                    throw Unauthorized("не указан логин пользователя либо пароль");
+                }
+            }();
+
+            auto res = txn.exec_params("SELECT * FROM get_user_by_login2($1);", string(login_));
+
+            if (res.empty()) {
+                throw NotFound("user with login = %s"_fmt % login_);
+            }
+
+            User user(res);
+            user.checkPassword(password);
+            return user;
+        }
+
+    public:
+        static
+        std::string auth(Parameters const& _, Request const& request, Transaction& txn) {
+            return to_string(
+                authentication(request, txn).id
+            );
+        }
+
+        static
+        std::string getById(Parameters const& params, Request const& request, Transaction& txn) {
+            auto userId = stoi(params.get("user_id"));
+            auto requester = authentication(request, txn);
+
+            requester.authorize({
+                Role::admin, IMyself(userId)
+            });
+
+            if (requester.id == userId) {
+                return requester.toJson().dump();
+            }
+
+            return getById_(userId, txn).toJson().dump();
+        }
+
+        static
+        std::string changePassword(Parameters const& params, Request const& request, Transaction& txn) {
+            auto userId = stoi(params.get("user_id"));
+            auto requester = authentication(request, txn);
+
+            requester.authorize({
+                Role::admin, IMyself(userId)
+            });
+
+            auto isAdmin = requester.role() == Role::admin;
+            auto user = getById_(userId, txn);
+
+            if (isAdmin and not user.is_first_password) {
+                throw NotEnoughRights("пользователь изменил пароль самостоятельно");
+            }
+            
+            user.resetPassword(
+                get(
+                    json::parse(request.body()),
+                    "new_password"
+                )
+            );
+
+            txn.exec_params(
+                "CALL change_password($1, $2, $3, $4);",
+                userId,
+                user.password_hash,
+                user.salt,
+                isAdmin
+            );
+
+            return "";
+        }
+    
+        static
+        std::string getSome(Parameters const& _, Request const& request, Transaction& txn) {
+            authentication(request, txn).authorize({
+                Role::admin
+            });
+
             Queries queries(request);
 
             auto res = [&] {
                 return queries.empty()
-                    ? txn.exec("SELECT * FROM get_users();")
+                    ? txn.exec(
+                        "SELECT * FROM get_users();"
+                    )
                     : txn.exec_params(
                         "SELECT * FROM get_users_by_role($1);"
                         , Role::fromId(
@@ -847,6 +936,59 @@ struct InternalServerError
             }
 
             return j.dump();
+        }
+
+        static
+        std::string post(Parameters const& _, Request const& request, Transaction& txn) {
+            authentication(request, txn).authorize({
+                Role::admin
+            });
+            
+            auto j = json::parse(request.body());
+            User user(j);
+            user.resetPassword(get(j, "password"));
+           
+            auto res = txn.exec_params("SELECT * FROM get_user_by_login2($1);", user.login);
+
+            if (not res.empty()) {
+                throw Conflict("login = '%s' уже используется другим пользователем"_fmt % user.login);
+            }
+            
+            auto id = txn.exec_params(
+                "SELECT * FROM post_user($1, $2, $3, $4, $5, $6, $7, $8, $9);",
+                user.role_id,
+                user.last_name,
+                user.first_name,
+                user.middle_name,
+                user.email, 
+                user.login,
+                user.password_hash,
+                user.salt,
+                true
+            )
+            .front()["post_user"].as<User::Id>();
+
+            return json{{"user_id", id}}.dump();
+        }
+        
+        static
+        std::string put(Parameters const& params, Request const& request, Transaction& txn) {
+            authentication(request, txn).authorize({
+                Role::admin
+            });
+            
+            auto userId = stoi(params.get("user_id"));
+            auto j = json::parse(request.body());
+
+            txn.exec_params(
+                "CALL put_user($1, $2, $3, $4);",
+                userId,
+                get(j, "last_name"),
+                get(j, "first_name"),
+                get(j, "middle_name")
+            );
+
+            return "";
         }
     };
 }
@@ -925,7 +1067,7 @@ void setHandlers() {
         {
             {
                 verb::post,
-                AppLogic::User::authentication
+                AppLogic::User::auth
             }
         }
     )
@@ -937,7 +1079,11 @@ void setHandlers() {
         {
             {
                 verb::get,
-                AppLogic::User::getUser
+                AppLogic::User::getById
+            },
+            {
+                verb::put,
+                AppLogic::User::put
             }
         }
     )
@@ -958,7 +1104,11 @@ void setHandlers() {
         {
             {
                 verb::get,
-                AppLogic::Admin::getUsers
+                AppLogic::User::getSome
+            },
+            {
+                verb::post,
+                AppLogic::User::post
             }
         }
     );
@@ -1214,8 +1364,8 @@ int main(int argc, char* argv[]) {
 
     } catch (boost::system::system_error const& e) {
         cout << e.what() << endl;
-    } catch (...) {
-        cout << "aaaaaaa";
+    } catch (exception const& e) {
+        cout << "aaaaaaa^ " << e.what();
     }
 
     return EXIT_SUCCESS;
