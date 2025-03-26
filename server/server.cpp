@@ -1143,6 +1143,119 @@ auto get(pqxx::result const& res, std::string const& name) {
             return "";
         }
     };
+
+    class Group {
+        public:
+            using Id = int;
+        
+        private:
+            Id id = 0;
+            std::string name{};
+            Faculty::Id faculty_id = 0;
+    
+        private:
+            #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+            explicit
+            Group(pqxx::result::reference const& ref)
+                : GET(id)
+                , GET(name)
+                , GET(faculty_id)
+            {}
+    
+            #undef GET
+    
+            explicit
+            Group(pqxx::result const& res)
+                : Group(getRow(res))
+            {}
+        
+            json toJson() const {
+                return {
+                    {"id", id},
+                    {"name", name},
+                    {"faculty_id", faculty_id}
+                };
+            }
+    
+        public:
+            DEF_HANDLER(getSome) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                auto res = txn.exec("SELECT * FROM get_groups();");
+                json j{};
+    
+                for (auto const& row : res) {
+                    j.push_back(Group(row).toJson());
+                }
+    
+                return j.dump();
+            }
+    
+            DEF_HANDLER(post) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                auto j = json::parse(request.body());
+                auto name = get(j, "group_name");
+                auto facultyId = get<Id>(j, "faculty_id"); 
+    
+                auto res = txn.exec_params("SELECT * FROM groups WHERE name = $1;", name);
+    
+                if (not res.empty()) {
+                    throw Conflict("группа с name = '%s' уже существует"_fmt % name);
+                }
+    
+                res = txn.exec_params("SELECT * FROM post_group($1, $2)", name, facultyId);
+                auto id = get<Id>(res, "post_group");
+    
+                return json{{"id", id}}.dump();
+            }
+    
+            DEF_HANDLER(put) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                auto name = get(
+                    json::parse(request.body()),
+                    "new_group_name"
+                );
+    
+                txn.exec_params("CALL put_group($1, $2)", params.get("group_id"), name);
+                
+                return "";
+            }
+    
+            DEF_HANDLER(delete_) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                txn.exec_params("CALL delete_group($1)", params.get("group_id"));
+                
+                return "";
+            }
+
+            DEF_HANDLER(getStudents) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+
+                auto res = txn.exec_params("CALL get_group_students($1)", params.get("group_id"));
+
+                json j{};
+
+                for (auto const& row : res) {
+                    j.push_back(User(row).toJson());
+                }
+
+                return j.dump();
+            }
+    };
 }
 
 // Return a reasonable mime type based on the extension of a file.
