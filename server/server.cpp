@@ -1096,7 +1096,29 @@ auto get(pqxx::result const& res, std::string const& name) {
             return j.dump();
         }
 
-                
+        DEF_HANDLER(post) {
+            User::authentication(request, txn).authorize({
+                Role::admin
+            });
+
+            auto name = get(
+                json::parse(request.body()),
+                "faculty_name"
+            );
+
+            auto res = txn.exec("SELECT * FROM get_faculties();");
+
+            if (not res.empty()) {
+                throw Conflict("факультет с name = '%s' уже существует"_fmt % name);
+            }
+
+            auto res = txn.exec_params("SELECT * FROM post_faculty($1)", name);
+            auto id = get<Id>(res, "post_faculty");
+
+            return json{{"id", id}}.dump();
+        }
+
+        
     };
 }
 
