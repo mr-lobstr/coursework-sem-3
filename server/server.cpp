@@ -1203,7 +1203,7 @@ auto get(pqxx::result const& res, std::string const& name) {
                 auto name = get(j, "group_name");
                 auto facultyId = get<Id>(j, "faculty_id"); 
     
-                auto res = txn.exec_params("SELECT * FROM groups WHERE name = $1;", name);
+                auto res = txn.exec_params("SELECT * FROM groups_ WHERE name = $1;", name);
     
                 if (not res.empty()) {
                     throw Conflict("группа с name = '%s' уже существует"_fmt % name);
@@ -1254,6 +1254,107 @@ auto get(pqxx::result const& res, std::string const& name) {
                 }
 
                 return j.dump();
+            }
+    };
+
+    class Subject {
+        public:
+            using Id = int;
+        
+        private:
+            Id id = 0;
+            std::string name{};
+            std::string description{};
+    
+        private:
+            #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+            explicit
+            Subject(pqxx::result::reference const& ref)
+                : GET(id)
+                , GET(name)
+                , GET(description)
+            {}
+    
+            #undef GET
+    
+            explicit
+            Subject(pqxx::result const& res)
+                : Subject(getRow(res))
+            {}
+        
+            json toJson() const {
+                return {
+                    {"id", id},
+                    {"name", name},
+                    {"description", description}
+                };
+            }
+    
+        public:
+            DEF_HANDLER(getSome) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                auto res = txn.exec("SELECT * FROM get_subjects();");
+                json j{};
+    
+                for (auto const& row : res) {
+                    j.push_back(Subject(row).toJson());
+                }
+    
+                return j.dump();
+            }
+    
+            DEF_HANDLER(post) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                auto j = json::parse(request.body());
+                auto name = get(j, "subject_name");
+                auto description = get(j, "description");
+    
+                auto res = txn.exec_params("SELECT * FROM subjects WHERE name = $1;", name);
+    
+                if (not res.empty()) {
+                    throw Conflict("предмет с name = '%s' уже существует"_fmt % name);
+                }
+    
+                res = txn.exec_params("SELECT * FROM post_subject($1, $2)", name, description);
+                auto id = get<Id>(res, "post_subject");
+    
+                return json{{"id", id}}.dump();
+            }
+    
+            DEF_HANDLER(put) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                auto j = json::parse(request.body());
+                auto newName = get(j, "new_subject_name");
+                auto newDescription = get(j, "new_description");
+    
+                txn.exec_params(
+                    "CALL put_subject($1, $2, $3)",
+                    params.get("subject_id"),
+                    newName,
+                    newDescription
+                );
+                
+                return "";
+            }
+    
+            DEF_HANDLER(delete_) {
+                User::authentication(request, txn).authorize({
+                    Role::admin
+                });
+    
+                txn.exec_params("CALL delete_subject($1)", params.get("subject_id"));
+                
+                return "";
             }
     };
 }
@@ -1405,7 +1506,8 @@ void setHandlers() {
                 AppLogic::Faculty::post
             }
         }
-    ).setHandlers(
+    )
+    .setHandlers(
         regex("/faculties/(\\d+)"),
         {
             "faculty_id"
@@ -1420,8 +1522,77 @@ void setHandlers() {
                 AppLogic::Faculty::delete_
             }
         }
+    )
+    .setHandlers(
+        regex("/groups/(\\d+)"),
+        {
+            "group_id"
+        },
+        {
+            {
+                verb::put,
+                AppLogic::Group::put
+            },
+            {
+                verb::delete_,
+                AppLogic::Group::delete_
+            }
+        }
+    )
+    .setHandlers(
+        "/groups",
+        {
+            {
+                verb::get,
+                AppLogic::Group::getSome
+            },
+            {
+                verb::post,
+                AppLogic::Group::post
+            }
+        }
+    )
+    .setHandlers(
+        regex("/groups/(\\d+)/students"),
+        {
+            "group_id"
+        },
+        {
+            {
+                verb::put,
+                AppLogic::Group::getStudents
+            }
+        }
+    )
+    .setHandlers(
+        regex("/subjects/(\\d+)"),
+        {
+            "subject_id"
+        },
+        {
+            {
+                verb::put,
+                AppLogic::Subject::put
+            },
+            {
+                verb::delete_,
+                AppLogic::Subject::delete_
+            }
+        }
+    )
+    .setHandlers(
+        "/subjects",
+        {
+            {
+                verb::get,
+                AppLogic::Subject::getSome
+            },
+            {
+                verb::post,
+                AppLogic::Subject::post
+            }
+        }
     );
-
 }
 
 http::message_generator handle_request(http::request<http::string_body>&& req) {
