@@ -1106,13 +1106,13 @@ auto get(pqxx::result const& res, std::string const& name) {
                 "faculty_name"
             );
 
-            auto res = txn.exec("SELECT * FROM get_faculties();");
+            auto res = txn.exec_params("SELECT * FROM faculties WHERE name = $1;", name);
 
             if (not res.empty()) {
                 throw Conflict("факультет с name = '%s' уже существует"_fmt % name);
             }
 
-            auto res = txn.exec_params("SELECT * FROM post_faculty($1)", name);
+            res = txn.exec_params("SELECT * FROM post_faculty($1)", name);
             auto id = get<Id>(res, "post_faculty");
 
             return json{{"id", id}}.dump();
@@ -1128,7 +1128,7 @@ auto get(pqxx::result const& res, std::string const& name) {
                 "new_faculty_name"
             );
 
-            txn.exec_params("CALL put_faculty($1, $2)", name, params.get("faculty_id"));
+            txn.exec_params("CALL put_faculty($1, $2)", params.get("faculty_id"), name);
             
             return "";
         }
@@ -1277,6 +1277,34 @@ void setHandlers() {
             {
                 verb::post,
                 AppLogic::User::post
+            }
+        }
+    )
+    .setHandlers(
+        "/faculties",
+        {
+            {
+                verb::get,
+                AppLogic::Faculty::getSome
+            },
+            {
+                verb::post,
+                AppLogic::Faculty::post
+            }
+        }
+    ).setHandlers(
+        regex("/faculties/(\\d+)"),
+        {
+            "faculty_id"
+        },
+        {
+            {
+                verb::put,
+                AppLogic::Faculty::put
+            },
+            {
+                verb::delete_,
+                AppLogic::Faculty::delete_
             }
         }
     );
