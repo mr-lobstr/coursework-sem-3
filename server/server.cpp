@@ -641,7 +641,6 @@ auto get(pqxx::result const& res, std::string const& name) {
             }
         }
     };
-
     
     class Queries {
         std::map<std::string, std::string> queries_{};
@@ -668,11 +667,24 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
     };
 
-    struct User {
-        using Id = int;
-        friend class Admin;
+    #define DEF_HANDLER(handlerName)\
+    static \
+    std::string handlerName(Parameters const& params, Request const& request, Transaction& txn)
 
-    protected:
+    pqxx::result::reference getRow(pqxx::result const& res) {
+        if (res.size() != 1) {
+            throw std::runtime_error(
+                ("ожидалась 1 строка, а не %d"_fmt % res.size()).str()
+            );
+        }
+
+        return res.front();
+    }
+
+    class User {
+        using Id = int;
+
+    private:
         Id id{};
         Role::Id role_id{};
 
@@ -720,17 +732,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         explicit
         User(pqxx::result const& res)
-            : User(
-                [&] {
-                    if (res.size() != 1) {
-                        throw std::runtime_error(
-                            ("ожидалась 1 строка, а не %d"_fmt % res.size()).str()
-                        );
-                    }
-
-                    return res.front();
-                }()
-            )
+            : User(getRow(res))
         {}
 
         #define SET(field) field(get<decltype(field)>(j, #field))
@@ -1045,6 +1047,56 @@ auto get(pqxx::result const& res, std::string const& name) {
 
             return "";
         }
+    };
+
+    class Faculty {
+    public:
+        using Id = int;
+    
+    private:
+        Id id = 0;
+        std::string name{};
+
+    private:
+        #define GET(field) field(get<decltype(field)>(ref, #field))
+
+        explicit
+        Faculty(pqxx::result::reference const& ref)
+            : GET(id)
+            , GET(name)
+        {}
+
+        #undef GET
+
+        explicit
+        Faculty(pqxx::result const& res)
+            : Faculty(getRow(res))
+        {}
+    
+        json toJson() const {
+            return {
+                {"id", id},
+                {"name", name}
+            };
+        }
+
+    public:
+        DEF_HANDLER(getSome) {
+            User::authentication(request, txn).authorize({
+                Role::admin
+            });
+
+            auto res = txn.exec("SELECT * FROM get_faculties();");
+            json j{};
+
+            for (auto const& row : res) {
+                j.push_back(Faculty(row).toJson());
+            }
+
+            return j.dump();
+        }
+
+                
     };
 }
 
