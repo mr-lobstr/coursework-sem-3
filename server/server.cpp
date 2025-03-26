@@ -1118,7 +1118,20 @@ auto get(pqxx::result const& res, std::string const& name) {
             return json{{"id", id}}.dump();
         }
 
-        
+        DEF_HANDLER(put) {
+            User::authentication(request, txn).authorize({
+                Role::admin
+            });
+
+            auto name = get(
+                json::parse(request.body()),
+                "new_faculty_name"
+            );
+
+            txn.exec_params("CALL put_faculty($1, $2)", name, params.get("faculty_id"));
+            
+            return "";
+        }
     };
 }
 
