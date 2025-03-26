@@ -990,6 +990,61 @@ auto get(pqxx::result const& res, std::string const& name) {
 
             return "";
         }
+    
+        static
+        void deleteUserDependencies(User const& user, Transaction& txn) {
+            if (user.role() == Role::admin) {
+                return;
+            }
+            
+            auto query = "CALL %s($1);"_fmt % (
+                    user.role() == Role::student ? "delete_students_dependencies"
+                  : user.role() == Role::teacher ? "delete_teachers_dependencies"
+                  : ""
+                );
+
+            txn.exec_params(query.str(), user.id);
+        }
+        
+        static
+        std::string changeRole(Parameters const& params, Request const& request, Transaction& txn) {
+            authentication(request, txn).authorize({
+                Role::admin
+            });
+
+            auto userId = stoi(params.get("user_id"));
+            auto user = getById_(userId, txn);
+
+            auto newRoleId = Role::fromId(
+                get<Role::Id>(
+                    json::parse(request.body()),
+                    "new_role_id"
+                )
+            ).id();
+
+
+            if (newRoleId != user.role_id) {
+                deleteUserDependencies(user, txn);
+                txn.exec_params("CALL change_role($1, $2);", user.id, newRoleId);
+            }
+
+            return "";
+        }
+    
+        static
+        std::string delete_(Parameters const& params, Request const& request, Transaction& txn) {
+            authentication(request, txn).authorize({
+                Role::admin
+            });
+
+            auto userId = stoi(params.get("user_id"));
+            auto user = getById_(userId, txn);
+
+            deleteUserDependencies(user, txn);
+            txn.exec_params("CALL delete_user($1);", user.id);
+
+            return "";
+        }
     };
 }
 
@@ -1084,6 +1139,10 @@ void setHandlers() {
             {
                 verb::put,
                 AppLogic::User::put
+            },
+            {
+                verb::delete_,
+                AppLogic::User::delete_
             }
         }
     )
@@ -1096,6 +1155,18 @@ void setHandlers() {
             {
                 verb::patch,
                 AppLogic::User::changePassword
+            }
+        }
+    )
+    .setHandlers(
+        regex("/users/(\\d+)/role"),
+        {
+            "user_id"
+        },
+        {
+            {
+                verb::patch,
+                AppLogic::User::changeRole
             }
         }
     )
