@@ -455,7 +455,15 @@ auto get(pqxx::result const& res, std::string const& name) {
                 throw runtime_error("параметр \'" + name + "\' не найден");
             }
         }
+
+        template <typename T>
+        T get(std::string const& name) const;
     };
+
+    template <>
+    int Parameters::get<int>(std::string const& name) const {
+        return stoi(get(name));
+    }
 
     using Request = http::request<http::string_body>;
     using Handler = std::function<
@@ -682,8 +690,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
     #define DEF_HANDLER(handlerName)\
-    static \
-    std::string handlerName(Parameters const& params, Request const& request, Transaction& txn)
+    string handlerName(Parameters const& params, Request const& request, Transaction& txn)
 
     pqxx::result::reference getRow(pqxx::result const& res) {
         if (res.size() != 1) {
@@ -695,12 +702,103 @@ auto get(pqxx::result const& res, std::string const& name) {
         return res.front();
     }
 
-    class User {
-        using Id = int;
+    using IdType = int;
+
+    template <typename T>
+    nlohmann::json toJsonList(pqxx::result const& result) {
+        nlohmann::json j{};
+
+        for (auto const& row : result) {
+            j.push_back(T(row).toJson());
+        }
+
+        return j;
+    }
+
+
+    class Execution {
+        using SqlErrCode = std::string;
+        using Thrower = std::function<void()>;
+        using Trigger = std::function<bool()>;
+        
+        using TriggerThrower = std::pair<Trigger, Thrower>;
+        using TriggerThrowers = std::vector<TriggerThrower>;
+
+        Transaction& transaction_;
+        std::string query_{};
+
+        std::map<SqlErrCode, Thrower> throwers_{};
+        std::map<SqlErrCode, TriggerThrowers> triggerThrowers_{};
 
     private:
-        Id id{};
-        Role::Id role_id{};
+        std::string strCode(int code_) const {
+            if (auto code = to_string(code_); code.size() == 5) {
+                return code;                
+            }
+
+            throw runtime_error("код ошибки должен быть пятизначным");
+        }
+    
+    public:
+        explicit
+        Execution(Transaction& txn, std::string query)
+            : transaction_(txn)
+            , query_(move(query))
+        {}
+
+        template <typename Exception>
+        Execution& addException(int sqlErrCode, Exception e) {
+            throwers_.try_emplace(
+                strCode(sqlErrCode),
+                [e_ = move(e)] { throw e_; }
+            );
+
+            return *this;
+        }
+
+        template <typename Exception>
+        Execution& addTrigger(int sqlErrCode, Trigger t,  Exception e) {
+            auto& tts = triggerThrowers_[strCode(sqlErrCode)];
+
+            tts.emplace_back(
+                move(t),
+                [e_ = move(e)] { throw e_; }
+            );
+    
+            return *this;
+        }
+
+        template <typename... Ts>
+        decltype(auto) operator()(Ts&&... ts) {
+            try {
+                return transaction_.exec_params(
+                    query_,
+                    std::forward<Ts>(ts)...
+                );
+            } catch(pqxx::sql_error const& e) {
+                auto code = e.sqlstate();
+
+                if (auto it = triggerThrowers_.find(code); it != triggerThrowers_.end()) {
+                    for (auto& [trigger, thrower] : it->second) {
+                        if (trigger()) {
+                            thrower();
+                        }
+                    }
+                }
+
+                if (auto it = throwers_.find(code); it != throwers_.end()) {
+                    it->second();
+                }
+
+                throw;
+            }
+        }
+    };
+
+
+    class User {
+        IdType id = 0;
+        IdType role_id = 0;
 
         std::string surname{};
         std::string name{};
@@ -710,592 +808,740 @@ auto get(pqxx::result const& res, std::string const& name) {
         std::string password_hash{};
         std::string salt{};
 
-        bool changed_password{};
+        bool changed_password =false;
 
-    private:
-        void checkPassword(string const& password) const {
-            if (hash(password, salt) != password_hash) {
-                throw Unauthorized("неверный пароль пользователя");
-            }
-        }
-
-        void resetPassword(string const& newPassword) {
-            salt = genSalt();
-            password_hash = hash(newPassword, salt);
-        }
-    
     public:
-        #define GET(field) field(get<decltype(field)>(ref, #field))
+        explicit User(pqxx::result::reference const&);
+        explicit User(pqxx::result const&);
+        explicit User(nlohmann::json const&);
 
-        explicit
-        User(pqxx::result::reference const& ref)
-            : GET(id)
-            , GET(role_id)
-            , GET(surname)
-            , GET(name)
-            , GET(middle_name)
-            , GET(login)
-            , GET(password_hash)
-            , GET(salt)
-            , GET(changed_password)
-        {}
+        Role role() const;
+        nlohmann::json toJson() const;
 
-        #undef GET
-
-        explicit
-        User(pqxx::result const& res)
-            : User(getRow(res))
-        {}
-
-        #define SET(field) field(get<decltype(field)>(j, #field))
-        #define SET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
-        
-        explicit
-        User(nlohmann::json const& j)
-            : SET_OR(id, -1)
-            , SET(role_id)
-            , SET(surname)
-            , SET(name)
-            , SET(middle_name)
-            , SET(login)
-            , SET_OR(password_hash, "")
-            , SET_OR(salt, "")
-            , SET_OR(changed_password, true)
-        {}
-
-        #undef SET_OR
-        #undef SET
-
-
-        Role role() const {
-            return Role::fromId(role_id);
-        }
-
-        #define SET(field) {#field, field}
-
-        nlohmann::json toJson() const {
-            return json {
-                SET(id),
-                SET(role_id),
-                SET(surname),
-                SET(name),
-                SET(middle_name),
-                SET(login),
-                SET(password_hash),
-                SET(salt),
-                SET(changed_password)
-            };
-        }
-
-        #undef SET
-
+    public:
         struct IMyself {
-            Id id;
-
-            IMyself(Id id_): id(id_) {}
+            IdType id = 0;
         };
 
         using SubjectWithRights = std::variant<Role, IMyself>;
 
-        void authorize(std::initializer_list<SubjectWithRights> subjects) const {
-            for (auto& subject : subjects) {
-                if (
-                    auto i = subject.index();
-                    i == 0 ? get<Role>(subject) == role()
-                  : i == 1 ? get<IMyself>(subject).id == id
-                  : false
-                ) {
-                    return;
-                }
-            }
+        void authorize(SubjectWithRights) const;
+        void authorize(std::initializer_list<SubjectWithRights>) const;
 
-            throw NotEnoughRights("for role '%s'"_fmt % role().name());
-        }
-
+        static User authentication(Request const&, Transaction&);
+        static User getById(IdType, Transaction&);
+    
     private:
-        static
-        User getById_(Id userId, Transaction& txn) {
-            auto res = txn.exec_params("SELECT * FROM user_.get_by_id($1);", userId);
+        void checkPassword(std::string const&) const;
+        void resetPassword(std::string const&);
+        bool checkSubject(SubjectWithRights) const;
 
-            if (res.empty()) {
-                throw NotFound("user with id = %d"_fmt % userId);
-            }
-
-            return User(res);
-        }
-
-        static
-        std::string hash(std::string const& password, std::string const& salt) {
-            return (
-                "%x"_fmt % std::hash<string>{}(salt + password)
-            ).str();
-
-        }
-
-        static
-        std::string genSalt() {
-            return "1234567";
-        }
+        void deleteDependencies(Transaction&);
 
     public:
-        static
-        User authentication(Request const& request, Transaction& txn) {
-            auto [login_, password] = [&] {
-                try {
-                    return make_pair(
-                        request.at("X-User-Login"),
-                        request.at("X-User-Password")
-                    );
-                } catch (out_of_range) {
-                    throw Unauthorized("не указан логин пользователя либо пароль");
-                }
-            }();
-
-            auto res = txn.exec_params(
-                "SELECT * FROM user_.get_by_login($1);",
-                string(login_)
-            );
-
-            if (res.empty()) {
-                throw NotFound("user with login = %s"_fmt % login_);
-            }
-
-            User user(res);
-            user.checkPassword(password);
-            return user;
-        }
-
-    public:
-        DEF_HANDLER(auth) {
-            return authentication(request, txn).toJson().dump();
-        }
-
-        DEF_HANDLER(getById) {
-            auto userId = stoi(params.get("user_id"));
-            auto requester = authentication(request, txn);
-
-            requester.authorize({
-                Role::admin, IMyself(userId)
-            });
-
-            if (requester.id == userId) {
-                return requester.toJson().dump();
-            }
-
-            return getById_(userId, txn).toJson().dump();
-        }
-
-        DEF_HANDLER(changePassword) {
-            auto userId = stoi(params.get("user_id"));
-            auto requester = authentication(request, txn);
-
-            requester.authorize({
-                Role::admin, IMyself(userId)
-            });
-
-            auto isAdmin = requester.role() == Role::admin;
-            auto user = getById_(userId, txn);
-
-            if (isAdmin and user.changed_password) {
-                throw NotEnoughRights("пользователь изменил пароль самостоятельно");
-            }
-            
-            user.resetPassword(
-                get(
-                    json::parse(request.body()),
-                    "new_password"
-                )
-            );
-
-            txn.exec_params(
-                "CALL user_.patch_password($1, $2, $3, $4);",
-                userId,
-                user.password_hash,
-                user.salt,
-                not isAdmin
-            );
-
-            return "";
-        }
-    
-        DEF_HANDLER(getSome) {
-            authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            Queries queries(request);
-
-            auto res = [&] {
-                return queries.empty()
-                    ? txn.exec(
-                        "SELECT * FROM user_.get();"
-                    )
-                    : txn.exec_params(
-                        "SELECT * FROM user_.get_by_role($1);"
-                        , Role::fromId(
-                            stoi(queries.get("role_id"))
-                        ).id()
-                    );
-            }();
-
-            json j{};
-
-            for (auto const& row : res) {
-                j.push_back(User(row).toJson());
-            }
-
-            return j.dump();
-        }
-
-        DEF_HANDLER(post) {
-            authentication(request, txn).authorize({
-                Role::admin
-            });
-            
-            auto j = json::parse(request.body());
-            User user(j);
-            user.resetPassword(get(j, "password"));
-
-            try {
-                auto id = get<User::Id>(
-                    txn.exec_params(
-                        "SELECT * FROM user_.post($1, $2, $3, $4, $5, $6, $7, $8);",
-                        user.role_id,
-                        user.surname,
-                        user.name,
-                        user.middle_name,
-                        user.login,
-                        user.password_hash,
-                        user.salt,
-                        true
-                    ),
-                    "id"
-                );
-                    
-                return json{{"user_id", id}}.dump();
-
-            } catch(pqxx::sql_error const& e) {
-                if (e.sqlstate() == "23505") {
-                    throw Conflict("пользователь с login = '%s' уже существует"_fmt % user.login);
-                }
-
-                if (e.sqlstate() == "23503") {
-                    throw Conflict("не существует роли с id = %d"_fmt % user.role_id);
-                } 
-
-                throw;
-            }
-        }
+        static std::string auth(Parameters const&, Request const&, Transaction&);
         
-        DEF_HANDLER(changeFullname) {
-            authentication(request, txn).authorize({
-                Role::admin
-            });
-            
-            auto userId = stoi(params.get("user_id"));
-            auto j = json::parse(request.body());
+        static std::string post(Parameters const&, Request const&, Transaction&);
+        static std::string getByIdR(Parameters const&, Request const&, Transaction&);
+        static std::string getSome(Parameters const&, Request const&, Transaction&);
+        static std::string delete_(Parameters const&, Request const&, Transaction&);
 
-            txn.exec_params(
-                "CALL user_.patch_fullname($1, $2, $3, $4);",
-                userId,
-                get(j, "surname"),
-                get(j, "name"),
-                get(j, "middle_name")
-            );
-
-            return "";
-        }
-    
-        static
-        void deleteUserDependencies(User const& user, Transaction& txn) {
-            if (user.role() == Role::admin) {
-                return;
-            }
-
-            if (user.role() == Role::student) {
-                txn.exec_params("CALL user_.delete_student_dependencies($1);", user.id);
-            } else {
-                txn.exec_params("CALL user_.delete_teacher_dependencies($1);", user.id);
-            }
-        }
-        
-        DEF_HANDLER(changeRole) {
-            authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            auto userId = stoi(params.get("user_id"));
-            auto user = getById_(userId, txn);
-
-            auto newRoleId = Role::fromId(
-                get<Role::Id>(
-                    json::parse(request.body()),
-                    "new_role_id"
-                )
-            ).id();
-
-            if (newRoleId != user.role_id) {
-                deleteUserDependencies(user, txn);
-                txn.exec_params("CALL user_.patch_role($1, $2);", user.id, newRoleId);
-            }
-
-            return "";
-        }
-    
-        DEF_HANDLER(delete_) {
-            authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            Queries queries(request);
-            auto userId = stoi(params.get("user_id"));
-            auto user = getById_(userId, txn);
-
-            if (queries.getOr("cascade", "n") == "y") {
-                deleteUserDependencies(user, txn);
-            }
-
-            try {
-                txn.exec_params("CALL user_.delete($1);", user.id);
-                return "";
-            } catch(pqxx::sql_error const& e) {
-                if (e.sqlstate() == "23503" and user.role() == Role::teacher) {
-                    throw BadRequest(
-                        "невозможно удалить преподавателя, "
-                        "т.к. существуют связанные с ним групы и предметы"
-                    );
-                }
-
-                if (e.sqlstate() == "23503" and user.role() == Role::student) {
-                    throw BadRequest(
-                        "невозможно удалить студента, "
-                        "т.к. существуют связанные с ним тесты"
-                    );
-                }
-
-                throw;
-            }
-        }
+        static std::string changeRole(Parameters const&, Request const&, Transaction&);
+        static std::string changePassword(Parameters const&, Request const&, Transaction&);
+        static std::string changeFullname(Parameters const&, Request const&, Transaction&);
     };
+
 
     class Faculty {
-    public:
-        using Id = int;
-    
-    private:
-        Id id = 0;
+        IdType id = 0;
         std::string name{};
 
-    private:
-        #define GET(field) field(get<decltype(field)>(ref, #field))
+    public:
+        explicit Faculty(pqxx::result::reference const&);
+        explicit Faculty(pqxx::result const&);
 
-        explicit
-        Faculty(pqxx::result::reference const& ref)
-            : GET(id)
-            , GET(name)
-        {}
-
-        #undef GET
-
-        explicit
-        Faculty(pqxx::result const& res)
-            : Faculty(getRow(res))
-        {}
-    
-        json toJson() const {
-            return {
-                {"id", id},
-                {"name", name}
-            };
-        }
+        json toJson() const;
 
     public:
-        DEF_HANDLER(getSome) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            auto res = txn.exec("SELECT * FROM faculties_get();");
-            json j{};
-
-            for (auto const& row : res) {
-                j.push_back(Faculty(row).toJson());
-            }
-
-            return j.dump();
-        }
-
-        DEF_HANDLER(post) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            auto name = get(
-                json::parse(request.body()),
-                "faculty_name"
-            );
-
-            try {
-                auto id = get<Id>(
-                    txn.exec_params(
-                        "SELECT * FROM faculties_post($1)", name
-                    ),
-                    "id"
-                );
-    
-                return json{{"id", id}}.dump();
-
-            } catch(pqxx::sql_error const& e) {
-                if (e.sqlstate() == "23505") {
-                    throw Conflict("факультет с name = '%s' уже существует"_fmt % name);
-                }
-
-                throw;
-            }
-        }
-
-        DEF_HANDLER(put) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            auto name = get(
-                json::parse(request.body()),
-                "new_faculty_name"
-            );
-
-            txn.exec_params(
-                "CALL faculties_put($1, $2)",
-                params.get("faculty_id"),
-                name
-            );
-            
-            return "";
-        }
-
-        DEF_HANDLER(delete_) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            txn.exec_params("CALL delete_faculty($1)", params.get("faculty_id"));
-            
-            return "";
-        }
+        static std::string getSome(Parameters const&, Request const&, Transaction&);
+        static std::string post(Parameters const&, Request const&, Transaction&);
+        static std::string patchName(Parameters const&, Request const&, Transaction&);
+        static std::string delete_(Parameters const&, Request const&, Transaction&);
+        static std::string getGroups(Parameters const&, Request const&, Transaction&);
     };
+
 
     class Group {
-        public:
-            using Id = int;
-        
-        private:
-            Id id = 0;
-            std::string name{};
-            Faculty::Id faculty_id = 0;
-    
-        private:
-            #define GET(field) field(get<decltype(field)>(ref, #field))
-    
-            explicit
-            Group(pqxx::result::reference const& ref)
-                : GET(id)
-                , GET(name)
-                , GET(faculty_id)
-            {}
-    
-            #undef GET
-    
-            explicit
-            Group(pqxx::result const& res)
-                : Group(getRow(res))
-            {}
-        
-            json toJson() const {
-                return {
-                    {"id", id},
-                    {"name", name},
-                    {"faculty_id", faculty_id}
-                };
-            }
-    
-        public:
-            DEF_HANDLER(getSome) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                auto res = txn.exec("SELECT * FROM get_groups();");
-                json j{};
-    
-                for (auto const& row : res) {
-                    j.push_back(Group(row).toJson());
-                }
-    
-                return j.dump();
-            }
-    
-            DEF_HANDLER(post) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                auto j = json::parse(request.body());
-                auto name = get(j, "group_name");
-                auto facultyId = get<Id>(j, "faculty_id"); 
-    
-                auto res = txn.exec_params("SELECT * FROM groups_ WHERE name = $1;", name);
-    
-                if (not res.empty()) {
-                    throw Conflict("группа с name = '%s' уже существует"_fmt % name);
-                }
-    
-                res = txn.exec_params("SELECT * FROM post_group($1, $2)", name, facultyId);
-                auto id = get<Id>(res, "post_group");
-    
-                return json{{"id", id}}.dump();
-            }
-    
-            DEF_HANDLER(put) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                auto name = get(
-                    json::parse(request.body()),
-                    "new_group_name"
-                );
-    
-                txn.exec_params("CALL put_group($1, $2)", params.get("group_id"), name);
-                
-                return "";
-            }
-    
-            DEF_HANDLER(delete_) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                txn.exec_params("CALL delete_group($1)", params.get("group_id"));
-                
-                return "";
-            }
+        IdType id = 0;
+        IdType faculty_id = 0;
+        std::string name{};
 
-            DEF_HANDLER(getStudents) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
+    public:
+        explicit Group(pqxx::result::reference const&);
+        explicit Group(pqxx::result const&);
 
-                auto res = txn.exec_params("CALL get_group_students($1)", params.get("group_id"));
+        nlohmann::json toJson() const;
 
-                json j{};
+    public:
+        static std::string getSome(Parameters const&, Request const&, Transaction&);
+        static std::string post(Parameters const&, Request const&, Transaction&);
+        static std::string patchname(Parameters const&, Request const&, Transaction&);
+        static std::string delete_(Parameters const&, Request const&, Transaction&);
 
-                for (auto const& row : res) {
-                    j.push_back(User(row).toJson());
-                }
-
-                return j.dump();
-            }
+        static std::string getStudents(Parameters const&, Request const&, Transaction&);
+        static std::string addStudent(Parameters const&, Request const&, Transaction&);
+        static std::string deleteStudent(Parameters const&, Request const&, Transaction&);
+        static std::string newGroupForeStudent(Parameters const&, Request const&, Transaction&);
     };
+
+// -----------------------------------------------------------------------------
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+
+    User::User(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(role_id)
+        , GET(surname)
+        , GET(name)
+        , GET(middle_name)
+        , GET(login)
+        , GET(password_hash)
+        , GET(salt)
+        , GET(changed_password)
+    {}
+
+    #undef GET
+
+
+    User::User(pqxx::result const& res)
+        : User(getRow(res))
+    {}
+
+
+    #define GET(field) field(get<decltype(field)>(j, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    User::User(nlohmann::json const& j)
+        : GET_OR(id, -1)
+        , GET(role_id)
+        , GET(surname)
+        , GET(name)
+        , GET(middle_name)
+        , GET(login)
+        , GET_OR(password_hash, "")
+        , GET_OR(salt, "")
+        , GET_OR(changed_password, true)
+    {}
+
+    #undef GET_OR
+    #undef GET
+
+
+    #define SET(field) {#field, field}
+
+    json User::toJson() const {
+        return json {
+            SET(id),
+            SET(role_id),
+            SET(surname),
+            SET(name),
+            SET(middle_name),
+            SET(login),
+            SET(password_hash),
+            SET(salt),
+            SET(changed_password)
+        };
+    }
+
+    #undef SET
+
+
+    Role User::role() const {
+        return Role::fromId(role_id);
+    }
+
+
+    string passwordHash(string const& password, string const& salt) {
+        return (
+            "%x"_fmt % std::hash<string>{}(salt + password)
+        ).str(); 
+    }
+
+
+    string genSalt() {
+        return "1234567";
+    }
+    
+
+    void User::checkPassword(string const& password) const {
+        if (passwordHash(password, salt) != password_hash) {
+            throw Unauthorized("неверный пароль пользователя");
+        }
+    }
+
+
+    void User::resetPassword(string const& newPassword) {
+        salt = genSalt();
+        password_hash = passwordHash(newPassword, salt);
+    }
+
+
+    bool User::checkSubject(SubjectWithRights subject) const {
+        auto index = subject.index();
+
+        if (index == 0) return get<Role>(subject) == role();
+        if (index == 1) return get<IMyself>(subject).id == id;
+    }
+    
+
+    void User::authorize(SubjectWithRights subject) const {
+        if (not checkSubject(subject)) {
+            throw NotEnoughRights("for role '%s'"_fmt % role().name());
+        }
+    }
+
+
+    void User::authorize(initializer_list<SubjectWithRights> subjects) const {
+        for (auto& subject : subjects) {
+            if (checkSubject(subject)) {
+                return;
+            }
+        }
+
+        throw NotEnoughRights("for role '%s'"_fmt % role().name());
+    }
+
+    
+    User User::getById(IdType userId, Transaction& txn) {
+        auto res = txn.exec_params(
+            "SELECT * FROM user_.get_by_id($1);",
+            userId
+        );
+
+        if (res.empty()) {
+            throw NotFound("user with id = %d"_fmt % userId);
+        }
+
+        return User(res);
+    }
+
+
+    User User::authentication(Request const& request, Transaction& txn) {
+        auto [login_, password] = [&] {
+            try {
+                return make_pair(
+                    request.at("X-User-Login"),
+                    request.at("X-User-Password")
+                );
+            } catch (out_of_range) {
+                throw Unauthorized("не указан логин пользователя либо пароль");
+            }
+        }();
+
+        auto res = txn.exec_params(
+            "SELECT * FROM user_.get_by_login($1);",
+            string(login_)
+        );
+
+        if (res.empty()) {
+            throw NotFound("user with login = %s"_fmt % login_);
+        }
+
+        User user(res);
+        user.checkPassword(password);
+        return user;
+    }
+
+
+    DEF_HANDLER(User::auth) {
+        return authentication(request, txn).toJson().dump();
+    }
+
+
+    DEF_HANDLER(User::getByIdR) {
+        auto userId = stoi(params.get("user_id"));
+        auto requester = authentication(request, txn);
+
+        requester.authorize({
+            Role::admin, IMyself{userId}
+        });
+
+        if (requester.id == userId) {
+            return requester.toJson().dump();
+        }
+
+        return getById(userId, txn).toJson().dump();
+    }
+
+
+    DEF_HANDLER(User::changePassword) {
+        auto userId = stoi(params.get("user_id"));
+        auto requester = authentication(request, txn);
+
+        requester.authorize({
+            Role::admin, IMyself{userId}
+        });
+
+        auto isAdmin = requester.role() == Role::admin;
+        auto user = getById(userId, txn);
+
+        if (isAdmin and user.changed_password) {
+            throw NotEnoughRights("пользователь изменил пароль самостоятельно");
+        }
+            
+        user.resetPassword(
+            get(
+                json::parse(request.body()),
+                "new_password"
+            )
+        );
+
+        txn.exec_params(
+            "CALL user_.patch_password($1, $2, $3, $4);",
+            userId,
+            user.password_hash,
+            user.salt,
+            not isAdmin
+        );
+
+        return "";
+    }
+
+    
+    DEF_HANDLER(User::getSome) {
+        authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        Queries queries(request);
+
+        auto res = [&] {
+            return queries.empty()
+                ? txn.exec(
+                    "SELECT * FROM user_.get();"
+                )
+                : txn.exec_params(
+                    "SELECT * FROM user_.get_by_role($1);"
+                    , Role::fromId(
+                        stoi(queries.get("role_id"))
+                    ).id()
+                );
+        }();
+
+        return toJsonList<User>(res).dump();
+    }
+
+
+    DEF_HANDLER(User::post) {
+        authentication(request, txn).authorize(
+            Role::admin
+        );
+            
+        auto j = json::parse(request.body());
+        User user(j);
+        user.resetPassword(get(j, "password"));
+
+        auto postUser = Execution(
+            txn,
+            "SELECT * FROM user_.post($1, $2, $3, $4, $5, $6, $7, $8);"
+        ).addException(
+            23505,
+            Conflict("пользователь с login = '%s' уже существует"_fmt % user.login)
+        ).addException(
+            23503,
+            NotFound("role with id = %d"_fmt % user.role_id)
+        );
+
+        auto id = get<IdType>(
+            postUser(
+                user.role_id,
+                user.surname,
+                user.name,
+                user.middle_name,
+                user.login,
+                user.password_hash,
+                user.salt,
+                true
+            ),
+            "id"
+        );
+
+        return json{{"user_id", id}}.dump();
+    }
+      
+    
+    DEF_HANDLER(User::changeFullname) {
+        authentication(request, txn).authorize(
+            Role::admin
+        );
+            
+        auto userId = params.get<IdType>("user_id");
+        auto j = json::parse(request.body());
+
+        auto patchFullname = Execution(
+            txn,
+            "CALL user_.patch_fullname($1, $2, $3, $4);"
+        ).addException(
+            23503,
+            NotFound("user with id = %d"_fmt % userId)
+        );
+
+        patchFullname(
+            userId,
+            get(j, "surname"),
+            get(j, "name"),
+            get(j, "middle_name")
+        );
+
+        return "";
+    }
+
+
+    void User::deleteDependencies(Transaction& txn) {
+        if (role() == Role::admin) {
+            return;
+        }
+
+        if (role() == Role::student) {
+            txn.exec_params("CALL user_.delete_student_dependencies($1);", id);
+        } else {
+            txn.exec_params("CALL user_.delete_teacher_dependencies($1);", id);
+        }
+    }
+       
+    
+    DEF_HANDLER(User::changeRole) {
+        authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto userId = params.get<IdType>("user_id");
+        auto user = getById(userId, txn);
+
+        auto newRoleId = Role::fromId(
+            get<Role::Id>(
+                json::parse(request.body()),
+                "new_role_id"
+            )
+        ).id();
+
+        if (newRoleId != user.role_id) {
+            user.deleteDependencies(txn);
+            txn.exec_params("CALL user_.patch_role($1, $2);", user.id, newRoleId);
+        }
+
+        return "";
+    }
+    
+
+    DEF_HANDLER(User::delete_) {
+        authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        Queries queries(request);
+        auto userId = params.get<IdType>("user_id");
+        auto user = getById(userId, txn);
+
+        if (queries.getOr("cascade", "n") == "y") {
+            user.deleteDependencies(txn);
+        }
+
+        auto deleteUser = Execution(
+            txn,
+            "CALL user_.delete($1);"
+        ).addTrigger(
+            23503,
+            [&] { return user.role() == Role::teacher; },
+            BadRequest(
+                "невозможно удалить преподавателя, т.к. существуют связанные с ним групы и предметы"
+            )
+        ).addTrigger(
+            23503,
+            [&] { return user.role() == Role::student; },
+            BadRequest(
+                "невозможно удалить студента, т.к. существуют связанные с ним тесты"
+            )
+        );
+
+        deleteUser(userId);
+        return "";
+    }
+
+//----------------------------------------------------------------------------------
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+  
+    Faculty::Faculty(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(name)
+    {}
+
+    #undef GET
+
+
+    Faculty::Faculty(pqxx::result const& res)
+        : Faculty(getRow(res))
+    {}
+    
+
+    json Faculty::toJson() const {
+        return {
+            {"id", id},
+            {"name", name}
+        };
+    }
+
+
+    DEF_HANDLER(Faculty::getSome) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        return toJsonList<Faculty>(
+            txn.exec("SELECT * FROM faculty.get();")
+        )
+        .dump();
+    }
+
+
+    DEF_HANDLER(Faculty::post) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto name = get(
+            json::parse(request.body()),
+            "faculty_name"
+        );
+
+        auto postFaculty = Execution(
+            txn,
+            "SELECT * FROM faculty.post($1)"
+        ).addException(
+            23505,
+            Conflict("факультет с name = '%s' уже существует"_fmt % name)
+        );
+
+        auto id = get<IdType>(postFaculty(name), "id");
+        return json{{"id", id}}.dump();
+    }
+
+
+    DEF_HANDLER(Faculty::patchName) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto name = get(
+            json::parse(request.body()),
+            "new_faculty_name"
+        );
+
+        txn.exec_params(
+            "CALL faculty.patch_name($1, $2)",
+            params.get("faculty_id"),
+            name
+        );
+            
+        return "";
+    }
+
+
+    DEF_HANDLER(Faculty::delete_) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        Queries queries(request);
+        auto facultyId = params.get("faculty_id");
+
+        if (queries.getOr("cascade", "n") == "y") {
+            txn.exec_params("CALL faculty.delete_dependencies($1)", facultyId);
+        }
+
+        try {
+            txn.exec_params("CALL faculty.delete($1)", facultyId);
+            return "";
+        } catch(pqxx::sql_error const& e) {
+            if (e.sqlstate() == "23503") {
+                throw;
+            }
+
+            throw BadRequest("невозможно удалить факультет, т.к. существуют связанные с ним группы");
+        }
+    }
+    
+
+    DEF_HANDLER(Faculty::getGroups) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto res = txn.exec_params(
+            "SELECT * FROM faculty.get_groups($1)",
+            params.get("faculty_id")
+        );
+
+        return toJsonList<Group>(res).dump();
+    }
+
+
+//---------------------------------------------------------
+    
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+    Group::Group(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(name)
+        , GET(faculty_id)
+    {}
+    
+    #undef GET
+    
+
+    Group::Group(pqxx::result const& res)
+        : Group(getRow(res))
+    {}
+        
+
+    json Group::toJson() const {
+        return {
+            {"id", id},
+            {"name", name},
+            {"faculty_id", faculty_id}
+        };
+    }
+    
+
+    DEF_HANDLER(Group::getSome) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        return toJsonList<Group>(
+            txn.exec("SELECT * FROM get_groups();")
+        )
+        .dump();
+    }
+
+    
+    DEF_HANDLER(Group::post) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+    
+        auto j = json::parse(request.body());
+        auto name = get(j, "group_name");
+        auto facultyId = get<IdType>(j, "faculty_id");
+
+        try {
+            auto id = get<IdType>(
+                txn.exec_params(
+                    "SELECT * FROM group_.post($1, $2)",
+                    name,
+                    facultyId
+                ),
+                "id"
+            );
+
+            return json{{"id", id}}.dump();
+
+        } catch(pqxx::sql_error const& e) {
+            if (e.sqlstate() != "23505") {
+                throw;
+            }
+
+            throw Conflict("группа с name = '%s' уже существует"_fmt % name);
+        }
+    }
+    
+
+    DEF_HANDLER(Group::patchname) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+    
+        auto newName = get(
+            json::parse(request.body()),
+            "new_group_name"
+        );
+    
+        txn.exec_params(
+            "CALL group_.patch_name($1, $2)",
+            params.get("group_id"),
+            newName
+        );
+                
+        return "";
+    }
+    
+    
+    DEF_HANDLER(Group::delete_) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        Queries queries(request);
+        auto groupId = params.get("group_id");
+
+        if (queries.getOr("cascade", "n") == "y") {
+            txn.exec_params("CALL group_.delete_dependencies($1)", groupId);
+        }
+
+        try {
+            txn.exec_params("CALL group_.delete($1)", groupId);
+            return "";
+        } catch(pqxx::sql_error const& e) {
+            if (e.sqlstate() == "23503") {
+                throw;
+            }
+
+            throw BadRequest("невозможно удалить группу, в которой есть студенты");
+        }
+                
+        return "";
+    }
+
+
+    DEF_HANDLER(Group::getStudents) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        return toJsonList<User>(
+            txn.exec_params(
+                "CALL get_group_students($1)",
+                params.get("group_id")
+            )
+        )
+        .dump();
+    }
+    
+    
+    DEF_HANDLER(Group::addStudent) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto groupId = stoi(params.get("group_id"));
+        auto studentId = stoi(params.get("student_id"));
+        auto user = User::getById(studentId, txn);
+
+        if (user.role() != Role::student) {
+            throw BadRequest("пользователь с id = %d не является студентом"_fmt % studentId);
+        }
+
+        txn.exec_params(
+            "CALL group_.add_student($1, $2)",
+            groupId,
+            studentId
+        );
+
+        return "";
+    }
+
 
     class Subject {
         public:
@@ -1332,6 +1578,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             }
     
         public:
+        static
             DEF_HANDLER(getSome) {
                 User::authentication(request, txn).authorize({
                     Role::admin
@@ -1346,7 +1593,8 @@ auto get(pqxx::result const& res, std::string const& name) {
     
                 return j.dump();
             }
-    
+            
+            static
             DEF_HANDLER(post) {
                 User::authentication(request, txn).authorize({
                     Role::admin
@@ -1368,6 +1616,7 @@ auto get(pqxx::result const& res, std::string const& name) {
                 return json{{"id", id}}.dump();
             }
     
+            static
             DEF_HANDLER(put) {
                 User::authentication(request, txn).authorize({
                     Role::admin
@@ -1386,7 +1635,8 @@ auto get(pqxx::result const& res, std::string const& name) {
                 
                 return "";
             }
-    
+            
+            static
             DEF_HANDLER(delete_) {
                 User::authentication(request, txn).authorize({
                     Role::admin
@@ -1399,8 +1649,8 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
     class GroupsSubject {
-        Group::Id group_id = 0;
-        Subject::Id subject_id = 0;
+        IdType group_id = 0;
+        IdType subject_id = 0;
     
     private:
         #define GET(field) field(get<decltype(field)>(ref, #field))
@@ -1426,7 +1676,8 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
 
     public:
-        DEF_HANDLER(post) {
+    static    
+    DEF_HANDLER(post) {
             User::authentication(request, txn).authorize({
                 Role::admin
             });
@@ -1441,6 +1692,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             return json{{"id", id}}.dump();
         }
 
+        static
         DEF_HANDLER(delete_) {
             User::authentication(request, txn).authorize({
                 Role::admin
@@ -1451,6 +1703,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             return "";
         }
 
+        static
         DEF_HANDLER(getSome) {
             User::authentication(request, txn).authorize({
                 Role::admin
@@ -1561,7 +1814,7 @@ void setHandlers() {
         {
             {
                 verb::get,
-                AppLogic::User::getById
+                AppLogic::User::getByIdR
             },
             {
                 verb::put,
@@ -1643,7 +1896,7 @@ void setHandlers() {
         {
             {
                 verb::put,
-                AppLogic::Faculty::put
+                AppLogic::Faculty::patchName
             },
             {
                 verb::delete_,
@@ -1659,7 +1912,7 @@ void setHandlers() {
         {
             {
                 verb::put,
-                AppLogic::Group::put
+                AppLogic::Group::patchname
             },
             {
                 verb::delete_,
