@@ -983,7 +983,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     public:
         static
         Subject getById(IdType id_, Transaction& txn) {
-            return AppLogic::getById<Subject>(id_, txn, "group_", "group");
+            return AppLogic::getById<Subject>(id_, txn, "subject");
         }
     
     public:
@@ -995,6 +995,34 @@ auto get(pqxx::result const& res, std::string const& name) {
         
         static std::string getGroups(Parameters const&, Request const&, Transaction&);
         static std::string getTeachers(Parameters const&, Request const&, Transaction&);
+    };
+
+
+    class GroupsTeachersSubjects {
+        IdType group_id = 0;
+        IdType teacher_id = 0;
+        IdType subject_id = 0;
+
+    private:
+        using Self = GroupsTeachersSubjects;
+    
+    public:
+        explicit GroupsTeachersSubjects(pqxx::result::reference const&);
+        explicit GroupsTeachersSubjects(pqxx::result const&);
+        explicit GroupsTeachersSubjects(nlohmann::json const&);
+
+        nlohmann::json toJson() const;
+    
+    public:
+        static
+        Self getById(IdType id_, Transaction& txn) {
+            return AppLogic::getById<Self>(id_, txn, "groups_teachers_subjects");
+        }
+
+    public:
+        static std::string getSome(Parameters const&, Request const&, Transaction&);
+        static std::string post(Parameters const&, Request const&, Transaction&);
+        static std::string delete_(Parameters const&, Request const&, Transaction&);
     };
         
 
@@ -2009,6 +2037,114 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+
+    GroupsTeachersSubjects::GroupsTeachersSubjects(pqxx::result::reference const& ref)
+        : GET(group_id)
+        , GET(teacher_id)
+        , GET(subject_id)
+    {}
+
+    #undef GET
+
+
+    GroupsTeachersSubjects::GroupsTeachersSubjects(pqxx::result const& res)
+        : GroupsTeachersSubjects(getRow(res))
+    {}
+
+
+    #define GET(field) field(get<decltype(field)>(j, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    GroupsTeachersSubjects::GroupsTeachersSubjects(nlohmann::json const& j)
+        : GET(group_id)
+        , GET(teacher_id)
+        , GET(subject_id)
+    {}
+
+    #undef GET_OR
+    #undef GET
+
+
+    #define SET(field) {#field, field}
+
+    json GroupsTeachersSubjects::toJson() const {
+        return json {
+            SET(group_id),
+            SET(teacher_id),
+            SET(subject_id)
+        };
+    }
+
+    #undef SET
+
+
+    DEF_HANDLER(GroupsTeachersSubjects::post) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto gts = GroupsTeachersSubjects(json::parse(request.body()));
+
+        Group::getById(gts.group_id, txn);
+        User::getById(gts.teacher_id, txn);
+        Subject::getById(gts.subject_id, txn);
+
+        auto id = get<IdType>(
+            txn.exec_params(
+                "SELECT * FROM gts.post($1, $2, $3);",
+                gts.group_id,
+                gts.teacher_id,
+                gts.subject_id
+            ),
+            "id"
+        );
+        return json{{"id", id}}.dump();
+    }
+
+
+    DEF_HANDLER(GroupsTeachersSubjects::delete_) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto gtsId = params.get<IdType>("gts_id");
+        
+        try {
+            auto gts = getById(gtsId, txn);
+        } catch (NotFound const&) {
+            throw NotFound(
+                "connection between teacher, group and subject with id = %d"_fmt
+                % gtsId
+            );
+        }
+
+        txn.exec_params(
+            "SELECT * FROM gts.delete($1);",
+            gtsId
+        );
+    }
+
+
+    DEF_HANDLER(GroupsTeachersSubjects::getSome) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        Queries queries(request);
+        auto groupId = stoi(queries.getOr("group_id", "0"));
+        auto teacherId = stoi(queries.getOr("teacher_id", "0"));
+        auto subjectId = stoi(queries.getOr("subject_id", "0"));
+
+        return toJsonList<GroupsTeachersSubjects>(
+            txn.exec_params(
+                "SELECT * FROM gts.get_some($1, $2, $3);",
+                groupId,
+                teacherId,
+                subjectId
+            )
+        ).dump();
+    }
 }
 
 // Return a reasonable mime type based on the extension of a file.
