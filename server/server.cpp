@@ -934,6 +934,35 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string deleteSubjects(Parameters const&, Request const&, Transaction&);
     };
 
+
+    class Subject {
+        IdType id = 0;
+        std::string name{};
+        std::string description{};
+
+    public:
+        explicit Subject(pqxx::result::reference const&);
+        explicit Subject(pqxx::result const&);
+
+        nlohmann::json toJson() const;
+
+    public:
+        static
+        Subject getById(IdType id_, Transaction& txn) {
+            return AppLogic::getById<Subject>(id_, txn, "group_", "group");
+        }
+    
+    public:
+        static std::string getAll(Parameters const&, Request const&, Transaction&);
+        static std::string post(Parameters const&, Request const&, Transaction&);
+        static std::string patchName(Parameters const&, Request const&, Transaction&);
+        static std::string patchDescription(Parameters const&, Request const&, Transaction&);
+        static std::string delete_(Parameters const&, Request const&, Transaction&);
+        
+        static std::string getGroups(Parameters const&, Request const&, Transaction&);
+    };
+        
+
 // -----------------------------------------------------------------------------
 
 
@@ -1557,7 +1586,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         return toJsonList<User>(
             txn.exec_params(
-                "CALL group_.get_students($1)",
+                "SELECT * FROM group_.get_students($1)",
                 groupId
             )
         )
@@ -1634,112 +1663,164 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+    Subject::Subject(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(name)
+        , GET(description)
+    {}
+    
+    #undef GET
 
 
-    class Subject {
-        public:
-            using Id = int;
+    Subject::Subject(pqxx::result const& res)
+        : Subject(getRow(res))
+    {}
         
-        private:
-            Id id = 0;
-            std::string name{};
-            std::string description{};
+
+    json Subject::toJson() const {
+        return {
+            {"id", id},
+            {"name", name},
+            {"description", description}
+        };
+    }
     
-        private:
-            #define GET(field) field(get<decltype(field)>(ref, #field))
+
+    DEF_HANDLER(Subject::getAll) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
     
-            explicit
-            Subject(pqxx::result::reference const& ref)
-                : GET(id)
-                , GET(name)
-                , GET(description)
-            {}
+        return toJsonList<Subject>(
+            txn.exec(
+                "SELECT * FROM subject.get();"
+            )
+        )
+        .dump();
+    }
+            
+
+    DEF_HANDLER(Subject::post) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
     
-            #undef GET
+        auto j = json::parse(request.body());
+        auto name = get(j, "subject_name");
+        auto description = get(j, "description");
     
-            explicit
-            Subject(pqxx::result const& res)
-                : Subject(getRow(res))
-            {}
+        auto postSubject= Execution(
+            txn,
+            "SELECT * FROM subject.post($1, $2)"
+        ).addException(
+            23505,
+            Conflict("subject with name = '%s' уже существует"_fmt % name)
+        );
+
+        auto id = get<IdType>(
+            postSubject(name, description),
+            "id"
+        );
+        return json{{"id", id}}.dump();
+    }
+    
+
+    DEF_HANDLER(Subject::patchName) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+    
+        auto newName = get(
+            json::parse(request.body()),
+            "new_subject_name"
+        );
+        auto subjectId = params.get<IdType>("subject_id");
+
+        auto patchName_ = Execution(
+            txn,
+            "CALL subject.patch_name($1, $2);"
+        ).addException(
+            23503,
+            NotFound("subject with id = %d"_fmt % subjectId)
+        );
+    
+        patchName_(subjectId, newName);
+        return "";
+    }
+            
         
-            json toJson() const {
-                return {
-                    {"id", id},
-                    {"name", name},
-                    {"description", description}
-                };
-            }
+    DEF_HANDLER(Subject::patchDescription) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
     
-        public:
-        static
-            DEF_HANDLER(getAll) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
+        auto newDescription = get(
+            json::parse(request.body()),
+            "new_subject_name"
+        );
+        auto subjectId = params.get<IdType>("subject_id");
+
+        auto patchDesc = Execution(
+            txn,
+            "CALL subject.patch_description($1, $2);"
+        ).addException(
+            23503,
+            NotFound("subject with id = %d"_fmt % subjectId)
+        );
     
-                auto res = txn.exec("SELECT * FROM get_subjects();");
-                json j{};
+        patchDesc(subjectId, newDescription);       
+        return "";
+    }
+
+
+    DEF_HANDLER(Subject::delete_) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto subjectid = params.get<IdType>("subject_id");
+        getById(subjectid, txn);
+
+        Queries queries(request);
+        
+        if (queries.getOr("cascade", "n") == "y") {
+            txn.exec_params("CALL subject.delete_dependencies($1)", subjectid);
+        }
+
+        auto deleteSubject = Execution(
+            txn,
+            "CALL subject.delete($1)"
+        ).addException(
+            23503,
+            BadRequest("невозможно удалить группу, в которой есть студенты")
+        );
+
+        deleteSubject(subjectid);
+        return "";
+    }
+
+
+    DEF_HANDLER(Subject::getGroups) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto subjectId = params.get<IdType>("subject_id");
+        getById(subjectId, txn);
+
+        return toJsonList<User>(
+            txn.exec_params(
+                "SELECT * FROM subject.get_groups($1)",
+                subjectId
+            )
+        )
+        .dump();
+    }
     
-                for (auto const& row : res) {
-                    j.push_back(Subject(row).toJson());
-                }
     
-                return j.dump();
-            }
-            
-            static
-            DEF_HANDLER(post) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                auto j = json::parse(request.body());
-                auto name = get(j, "subject_name");
-                auto description = get(j, "description");
-    
-                auto res = txn.exec_params("SELECT * FROM subjects WHERE name = $1;", name);
-    
-                if (not res.empty()) {
-                    throw Conflict("предмет с name = '%s' уже существует"_fmt % name);
-                }
-    
-                res = txn.exec_params("SELECT * FROM post_subject($1, $2)", name, description);
-                auto id = get<Id>(res, "post_subject");
-    
-                return json{{"id", id}}.dump();
-            }
-    
-            static
-            DEF_HANDLER(put) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                auto j = json::parse(request.body());
-                auto newName = get(j, "new_subject_name");
-                auto newDescription = get(j, "new_description");
-    
-                txn.exec_params(
-                    "CALL put_subject($1, $2, $3)",
-                    params.get("subject_id"),
-                    newName,
-                    newDescription
-                );
-                
-                return "";
-            }
-            
-            static
-            DEF_HANDLER(delete_) {
-                User::authentication(request, txn).authorize({
-                    Role::admin
-                });
-    
-                txn.exec_params("CALL delete_subject($1)", params.get("subject_id"));
-                
-                return "";
-            }
-    };
+
 
     class GroupsSubject {
         IdType group_id = 0;
