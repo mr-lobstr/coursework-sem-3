@@ -614,6 +614,27 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
     
     public:
+        template <typename Res, typename... Ts>
+        Self& setHandlers(Res resource, Ts&&... ts) {
+            return setHandlers(
+                move(resource),
+                Handlers {
+                    std::forward<Ts>(ts)...
+                }
+            );
+        }
+
+        template <typename Res, typename Pn, typename... Ts>
+        Self& setHandlers(Res resource, Pn pNames, Ts&&... ts) {
+            return setHandlers(
+                move(resource),
+                move(pNames),
+                Handlers {
+                    std::forward<Ts>(ts)...
+                }
+            );
+        }
+
         Self& setHandlers(std::string resource, Handlers handlers) {
             resources_[move(resource)] = move(handlers);
             return *this;
@@ -929,9 +950,9 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string deleteStudent(Parameters const&, Request const&, Transaction&);
         static std::string newGroupForStudent(Parameters const&, Request const&, Transaction&);
 
-        static std::string getSubject(Parameters const&, Request const&, Transaction&);
+        static std::string getSubjects(Parameters const&, Request const&, Transaction&);
         static std::string addSubject(Parameters const&, Request const&, Transaction&);
-        static std::string deleteSubjects(Parameters const&, Request const&, Transaction&);
+        static std::string deleteSubject(Parameters const&, Request const&, Transaction&);
     };
 
 
@@ -960,6 +981,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string delete_(Parameters const&, Request const&, Transaction&);
         
         static std::string getGroups(Parameters const&, Request const&, Transaction&);
+        static std::string getTeachers(Parameters const&, Request const&, Transaction&);
     };
         
 
@@ -1663,6 +1685,68 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
+    DEF_HANDLER(Group::getSubjects) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto groupId = params.get<IdType>("group_id");
+        auto subjectId = params.get<IdType>("subject_id");
+        getById(groupId, txn);
+
+        return toJsonList<User>(
+            txn.exec_params(
+                "SELECT * FROM group_.get_subjects($1)",
+                groupId
+            )
+        )
+        .dump();
+    }
+    
+    
+    DEF_HANDLER(Group::addSubject) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto groupId = params.get<IdType>("group_id");
+        auto subjectId = params.get<IdType>("subject_id");
+        getById(groupId, txn);
+
+        auto addSubject = Execution(
+            txn,
+            "CALL group_.add_student($1, $2)"
+        ).addException(
+            23503,
+            NotFound("subject with id = %d"_fmt % subjectId)
+        );
+
+        addSubject(groupId, subjectId);
+        return "";
+    }
+
+
+    DEF_HANDLER(Group::deleteSubject) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto groupId = params.get<IdType>("group_id");
+        auto subjectId = params.get<IdType>("subject_id");
+        
+        Group::getById(groupId, txn);
+        Subject::getById(subjectId, txn);
+
+        txn.exec_params(
+            "CALL group_.delete_subject($1, $2);",
+            groupId,
+            subjectId
+        );
+
+        return "";
+    }
+
+
     #define GET(field) field(get<decltype(field)>(ref, #field))
     
     Subject::Subject(pqxx::result::reference const& ref)
@@ -1819,87 +1903,23 @@ auto get(pqxx::result const& res, std::string const& name) {
         .dump();
     }
     
-    
 
+    DEF_HANDLER(Subject::getTeachers) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
 
-    class GroupsSubject {
-        IdType group_id = 0;
-        IdType subject_id = 0;
-    
-    private:
-        #define GET(field) field(get<decltype(field)>(ref, #field))
-    
-        explicit
-        GroupsSubject(pqxx::result::reference const& ref)
-            : GET(group_id)
-            , GET(subject_id)
-        {}
+        auto subjectId = params.get<IdType>("subject_id");
+        getById(subjectId, txn);
 
-        #undef GET
-
-        explicit
-        GroupsSubject(pqxx::result const& res)
-            : GroupsSubject(getRow(res))
-        {}
-
-        json toJson() const {
-            return {
-                {"group_id", group_id},
-                {"subject_id", subject_id}
-            };
-        }
-
-    public:
-    static    
-    DEF_HANDLER(post) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            auto j = json::parse(request.body());
-            auto groupId = get<int>(j, "group_id");
-            auto subjectId = get<int>(j, "subject_id");
-
-            auto res = txn.exec_params("SELECT * FROM post_group_subject($1, $2)", groupId, subjectId);
-            auto id = get<int>(res, "post_group_subject");
-
-            return json{{"id", id}}.dump();
-        }
-
-        static
-        DEF_HANDLER(delete_) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            txn.exec_params("CALL delete_group_subject($1)", params.get("gs_id"));
-
-            return "";
-        }
-
-        static
-        DEF_HANDLER(getAll) {
-            User::authentication(request, txn).authorize({
-                Role::admin
-            });
-
-            Queries queries(request);
-
-            auto res = txn.exec_params(
-                "SELECT * FROM get_group_subject($1, $2)",
-                stoi(queries.getOr("group_id", "0")),
-                stoi(queries.getOr("subject_id", "0"))
-            );
-
-            json j{};
-    
-            for (auto const& row : res) {
-                j.push_back(GroupsSubject(row).toJson());
-            }
-    
-            return j.dump();
-        }
-    };
+        return toJsonList<User>(
+            txn.exec_params(
+                "SELECT * FROM subject.get_teachers($1)",
+                subjectId
+            )
+        )
+        .dump();
+    }
 }
 
 // Return a reasonable mime type based on the extension of a file.
@@ -1970,14 +1990,13 @@ AppLogic::HandlerManager handleManager{};
 void setHandlers() {
     using http::verb;
 
+    #define MH(method, handler) pair<verb, AppLogic::Handler> {verb::method, handler}
+
     handleManager
     .setHandlers(
         "/auth",
         {
-            {
-                verb::post,
-                AppLogic::User::auth
-            }
+            {verb::post, AppLogic::User::auth}
         }
     )
     .setHandlers(
@@ -1986,18 +2005,9 @@ void setHandlers() {
             "user_id"
         },
         {
-            {
-                verb::get,
-                AppLogic::User::getByIdR
-            },
-            {
-                verb::put,
-                AppLogic::User::changeFullname
-            },
-            {
-                verb::delete_,
-                AppLogic::User::delete_
-            }
+            {verb::get, AppLogic::User::getByIdR},
+            {verb::put, AppLogic::User::changeFullname},
+            {verb::delete_,AppLogic::User::delete_}
         }
     )
     .setHandlers(
@@ -2006,10 +2016,7 @@ void setHandlers() {
             "user_id"
         },
         {
-            {
-                verb::patch,
-                AppLogic::User::changePassword
-            }
+            {verb::patch, AppLogic::User::changePassword}
         }
     )
     .setHandlers(
@@ -2018,10 +2025,7 @@ void setHandlers() {
             "user_id"
         },
         {
-            {
-                verb::patch,
-                AppLogic::User::changeFullname
-            }
+            {verb::patch, AppLogic::User::changeFullname}
         }
     )
     .setHandlers(
@@ -2030,36 +2034,21 @@ void setHandlers() {
             "user_id"
         },
         {
-            {
-                verb::patch,
-                AppLogic::User::changeRole
-            }
+            {verb::patch, AppLogic::User::changeRole}
         }
     )
     .setHandlers(
         "/users",
         {
-            {
-                verb::get,
-                AppLogic::User::getAll
-            },
-            {
-                verb::post,
-                AppLogic::User::post
-            }
+            {verb::get, AppLogic::User::getAll},
+            {verb::post, AppLogic::User::post}
         }
     )
     .setHandlers(
         "/faculties",
         {
-            {
-                verb::get,
-                AppLogic::Faculty::getAll
-            },
-            {
-                verb::post,
-                AppLogic::Faculty::post
-            }
+            {verb::get, AppLogic::Faculty::getAll},
+            {verb::post, AppLogic::Faculty::post}
         }
     )
     .setHandlers(
@@ -2068,14 +2057,17 @@ void setHandlers() {
             "faculty_id"
         },
         {
-            {
-                verb::put,
-                AppLogic::Faculty::patchName
-            },
-            {
-                verb::delete_,
-                AppLogic::Faculty::delete_
-            }
+            {verb::patch,  AppLogic::Faculty::patchName},
+            {verb::delete_, AppLogic::Faculty::delete_}
+        }
+    )
+    .setHandlers(
+        regex("/faculties/(\\d+)/groups"),
+        {
+            "faculty_id"
+        },
+        {
+            {verb::get,  AppLogic::Faculty::getGroups}
         }
     )
     .setHandlers(
@@ -2084,27 +2076,15 @@ void setHandlers() {
             "group_id"
         },
         {
-            {
-                verb::put,
-                AppLogic::Group::patchName
-            },
-            {
-                verb::delete_,
-                AppLogic::Group::delete_
-            }
+            {verb::put, AppLogic::Group::patchName},
+            {verb::delete_, AppLogic::Group::delete_}
         }
     )
     .setHandlers(
         "/groups",
         {
-            {
-                verb::get,
-                AppLogic::Group::getAll
-            },
-            {
-                verb::post,
-                AppLogic::Group::post
-            }
+            {verb::get, AppLogic::Group::getAll},
+            {verb::post, AppLogic::Group::post}
         }
     )
     .setHandlers(
@@ -2113,10 +2093,38 @@ void setHandlers() {
             "group_id"
         },
         {
-            {
-                verb::put,
-                AppLogic::Group::getStudents
-            }
+            {verb::get, AppLogic::Group::getStudents}
+        }
+    )
+    .setHandlers(
+        regex("/groups/(\\d+)/subjects"),
+        {
+            "group_id"
+        },
+        {
+            {verb::get, AppLogic::Group::getSubjects}
+        }
+    )
+    .setHandlers(
+        regex("/groups/(\\d+)/subjects/(\\d+)"),
+        {
+            "group_id",
+            "subject_id"
+        },
+        {
+            {verb::post, AppLogic::Group::addSubject},
+            {verb::delete_, AppLogic::Group::deleteSubject},
+        }
+    )
+    .setHandlers(
+        regex("/groups/(\\d+)/students/(\\d+)"),
+        {
+            "group_id",
+            "student_id"
+        },
+        {
+            {verb::post, AppLogic::Group::addStudent},
+            {verb::delete_, AppLogic::Group::deleteStudent},
         }
     )
     .setHandlers(
@@ -2125,52 +2133,50 @@ void setHandlers() {
             "subject_id"
         },
         {
-            {
-                verb::put,
-                AppLogic::Subject::put
-            },
-            {
-                verb::delete_,
-                AppLogic::Subject::delete_
-            }
+            {verb::delete_, AppLogic::Subject::delete_}
+        }
+    )
+    .setHandlers(
+        regex("/subjects/(\\d+)/name"),
+        {
+            "subject_id"
+        },
+        {
+            {verb::patch, AppLogic::Subject::patchName}
+        }
+    )
+    .setHandlers(
+        regex("/subjects/(\\d+)/description"),
+        {
+            "subject_id"
+        },
+        {
+            {verb::patch, AppLogic::Subject::patchDescription}
         }
     )
     .setHandlers(
         "/subjects",
         {
-            {
-                verb::get,
-                AppLogic::Subject::getAll
-            },
-            {
-                verb::post,
-                AppLogic::Subject::post
-            }
+            {verb::get, AppLogic::Subject::getAll},
+            {verb::post, AppLogic::Subject::post}
         }
     )
     .setHandlers(
-        regex("/groups_subjects/(\\d+)"),
+        regex("/subjects/(\\d+)/groups"),
         {
-            "gs_id"
+            "subject_id"
         },
         {
-            {
-                verb::delete_,
-                AppLogic::GroupsSubject::post
-            }
+            {verb::get, AppLogic::Subject::getGroups}
         }
     )
     .setHandlers(
-        "/groups_subjects",
+        regex("/subjects/(\\d+)/teachers"),
         {
-            {
-                verb::get,
-                AppLogic::GroupsSubject::getAll
-            },
-            {
-                verb::post,
-                AppLogic::GroupsSubject::post
-            }
+            "subject_id"
+        },
+        {
+            {verb::get, AppLogic::Subject::getTeachers}
         }
     );
 }
