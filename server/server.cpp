@@ -894,6 +894,18 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string changeRole(Parameters const&, Request const&, Transaction&);
         static std::string changePassword(Parameters const&, Request const&, Transaction&);
         static std::string changeFullname(Parameters const&, Request const&, Transaction&);
+    
+    public:
+        class Teacher;
+        friend Teacher;
+    };
+
+
+    class User::Teacher {
+    public:
+        static std::string getSubjects(Parameters const&, Request const&, Transaction&);
+        static std::string addSubject(Parameters const&, Request const&, Transaction&);
+        static std::string deleteSubject(Parameters const&, Request const&, Transaction&);
     };
 
 
@@ -918,6 +930,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string post(Parameters const&, Request const&, Transaction&);
         static std::string patchName(Parameters const&, Request const&, Transaction&);
         static std::string delete_(Parameters const&, Request const&, Transaction&);
+
         static std::string getGroups(Parameters const&, Request const&, Transaction&);
     };
 
@@ -1691,7 +1704,6 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         auto groupId = params.get<IdType>("group_id");
-        auto subjectId = params.get<IdType>("subject_id");
         getById(groupId, txn);
 
         return toJsonList<User>(
@@ -1894,7 +1906,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto subjectId = params.get<IdType>("subject_id");
         getById(subjectId, txn);
 
-        return toJsonList<User>(
+        return toJsonList<Group>(
             txn.exec_params(
                 "SELECT * FROM subject.get_groups($1)",
                 subjectId
@@ -1912,7 +1924,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto subjectId = params.get<IdType>("subject_id");
         getById(subjectId, txn);
 
-        return toJsonList<User>(
+        return toJsonList<Subject>(
             txn.exec_params(
                 "SELECT * FROM subject.get_teachers($1)",
                 subjectId
@@ -1920,6 +1932,83 @@ auto get(pqxx::result const& res, std::string const& name) {
         )
         .dump();
     }
+
+
+    DEF_HANDLER(User::Teacher::getSubjects) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto teacher = getById(
+            params.get<IdType>("teacher_id"),
+            txn
+        );
+
+        if (teacher.role() != Role::teacher) {
+            throw BadRequest("user with id = %d is not a teacher"_fmt % teacher.id);
+        }
+
+        return toJsonList<Subject>(
+            txn.exec_params(
+                "SELECT * FROM user_.get_subjects_t($1)",
+                teacher.id
+            )
+        )
+        .dump();
+    }
+    
+    
+    DEF_HANDLER(User::Teacher::addSubject) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto teacher = getById(
+            params.get<IdType>("teacher_id"),
+            txn
+        );
+        auto subjectId = params.get<IdType>("subject_id");
+
+        if (teacher.role() != Role::teacher) {
+            throw BadRequest("user with id = %d is not a teacher"_fmt % teacher.id);
+        }
+
+        auto addSubject = Execution(
+            txn,
+            "CALL user.add_ubject_t($1, $2)"
+        ).addException(
+            23503,
+            NotFound("subject with id = %d"_fmt % subjectId)
+        );
+
+        addSubject(teacher.id, subjectId);
+        return "";
+    }
+
+
+    DEF_HANDLER(User::Teacher::deleteSubject) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        auto teacher = getById(
+            params.get<IdType>("teacher_id"),
+            txn
+        );
+        auto subjectId = params.get<IdType>("subject_id");
+        
+        Subject::getById(subjectId, txn);
+
+        txn.exec_params(
+            "CALL user_.delete_subject_t($1, $2);",
+            teacher.id,
+            subjectId
+        );
+
+        return "";
+    }
+
+
 }
 
 // Return a reasonable mime type based on the extension of a file.
@@ -2177,6 +2266,26 @@ void setHandlers() {
         },
         {
             {verb::get, AppLogic::Subject::getTeachers}
+        }
+    )
+    .setHandlers(
+        regex("/teacher/(\\d+)/subjects"),
+        {
+            "teacher_id"
+        },
+        {
+            {verb::get, AppLogic::User::Teacher::getSubjects}
+        }
+    )
+    .setHandlers(
+        regex("/teacher/(\\d+)/subjects/(\\d+)"),
+        {
+            "teacher_id",
+            "subject_id"
+        },
+        {
+            {verb::post, AppLogic::User::Teacher::addSubject},
+            {verb::delete_, AppLogic::User::Teacher::deleteSubject}
         }
     );
 }
