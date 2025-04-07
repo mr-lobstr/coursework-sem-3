@@ -48,6 +48,7 @@ boost::format operator""_fmt(char const* cStr, std::size_t size) {
     return boost::format(string(cStr, size));
 }
 
+
 class HttpException
     : public std::exception
 {
@@ -428,10 +429,12 @@ auto get(pqxx::result const& res, std::string const& name) {
         using Names = std::vector<std::string>;
 
     public:
+        explicit
         Parameters(std::string const& resource)
             : resource_(resource)
         {}
 
+        explicit
         Parameters(Names const& names, std::smatch const& match)
             : resource_(match[0].str())
         {
@@ -551,114 +554,161 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
     class HandlerManager {
-        using Self = HandlerManager;
-
         using PNames = Parameters::Names;
-        using Method = http::verb;    
-        using Handlers = std::map<Method, Handler>;
+        using Resource = std::string;
 
-        struct DataForRegex {
-            PNames pNames{};
-            Handlers handlers{};
+        using ResId = std::size_t;
+        using Method = http::verb;
+        using PKey = std::pair<ResId, Method>;
+
+        struct Data {
+            Handler handler;
         };
     
-        struct RegexResources {
+        struct ForRegex {
+            ResId id = 0;
             std::regex pattern{};
-            DataForRegex data{};
-        };
-
-        struct DataForCall {
-            Handlers const& handlers;
-            Parameters params;
-            Method method;
+            PNames pNames{};
         };
     
     private:
-        std::map<std::string, Handlers> resources_{};
-        std::vector<RegexResources> regexResources_{};
+        std::map<Resource, ResId> resources_{};
+        std::map<Resource, ForRegex> regexResources_{};
+
+        mutable ResId currentId = 0;
+
+        std::map<PKey, Data> data{};
+
+    public:
+        class HandlerSetter {
+        public:
+            using MethodHandler = std::pair<Method, Handler>;
+        
+        private:
+            std::vector<MethodHandler> mh{};
+
+        public:
+            HandlerSetter(std::initializer_list<MethodHandler> initList)
+                : mh(initList.begin(), initList.end())
+            {}
+
+            void forResource(Resource const& resourcePath, HandlerManager& manager) const {
+                checkPath(resourcePath);
+
+                auto res = getResource(resourcePath);
+                auto pNames = getParamsNames(resourcePath);
+
+                for (auto& [method, handler] : mh) {
+                    if (pNames.size()) {
+                        manager.setHandler(res, pNames, method, handler);
+                    } else {
+                        manager.setHandler(res, method, handler);
+                    }
+                }
+            }
+        
+        private:
+            void checkPath(std::string const& path) const {
+                regex pattern(R"(^(/[\w-]+(/\{\w+\})?)+/?$)");
+
+                if (not regex_match(path, pattern)) {
+                    throw invalid_argument("неверный формат пути до ресурса");
+                }
+            }
+
+            Resource getResource(std::string const& path) const {
+                regex placeholder(R"(/\{\w+\})");
+                return regex_replace(path, placeholder, "/(\\d+)");
+            }
+
+            PNames getParamsNames(std::string const& path) const {
+                PNames pNames{};
+
+                regex pattern(R"(\{(\w+)\})");
+                smatch match;
+                auto it = path.cbegin();
+
+                while (regex_search(it, path.cend(), match, pattern)) {
+                    if (match.size() > 1) {                        
+                        pNames.emplace_back(match[1].str());
+                    }
+                    
+                    it = match.suffix().first;
+                }
+
+                return pNames;
+            }
+        };
 
     private:
-        DataForCall getDataForCall(Request const& request) const {
-            auto method = request.method();
-            auto resource = url(request.target()).path();
-
+        ResId getResourceid(Resource const& resource, Parameters& params) const {
             try {
-                return {
-                    resources_.at(resource),
-                    Parameters(resource),
-                    method
-                };
+                return resources_.at(resource);
             } catch (out_of_range) {}
 
-            for (auto const& [pattern, data] : regexResources_) {            
-                if (smatch match; regex_match(resource, match, pattern)) {
-                    return {
-                        data.handlers,
-                        Parameters(data.pNames, match),
-                        method
-                    };
+            for (auto const& [_, fr] : regexResources_) {            
+                if (smatch match; regex_match(resource, match, fr.pattern)) {
+                    params = Parameters(fr.pNames, match);
+                    return fr.id;
                 }
             }
 
             throw NotFound(resource);
         }
-    
-        Handler const& getHandler(DataForCall const& data) const {
-            auto& [handlers, params, method] = data;
 
+        Data const& getData(PKey pKey, Resource const& resource) const {
             try {
-                return handlers.at(method);
+                return data.at(pKey);
             } catch (out_of_range) {
-                throw MethodNotAllowed(method, params.resource());
+                throw MethodNotAllowed(pKey.second, resource);
             }
         }
-    
+
+        ResId currentResId() const noexcept {
+            return data.size() + 1;
+        }
+
     public:
-        template <typename Res, typename... Ts>
-        Self& setHandlers(Res resource, Ts&&... ts) {
-            return setHandlers(
-                move(resource),
-                Handlers {
-                    std::forward<Ts>(ts)...
-                }
-            );
+        void setHandler(std::string const& resource, Method method, Handler handler) {
+            auto& id = resources_[resource];
+            
+            if (id == 0) {
+                id = currentResId();
+            }
+
+            data[{id, method}] = {
+                move(handler)
+            };
         }
 
-        template <typename Res, typename Pn, typename... Ts>
-        Self& setHandlers(Res resource, Pn pNames, Ts&&... ts) {
-            return setHandlers(
-                move(resource),
-                move(pNames),
-                Handlers {
-                    std::forward<Ts>(ts)...
-                }
-            );
-        }
+        void setHandler(std::string const& resource, PNames const& pNames, Method method, Handler handler) {
+            auto& forRegex = regexResources_[resource];
+            
+            if (forRegex.id == 0) {
+                forRegex = {
+                    currentResId(),
+                    regex(resource),
+                    pNames
+                };
+            }
 
-        Self& setHandlers(std::string resource, Handlers handlers) {
-            resources_[move(resource)] = move(handlers);
-            return *this;
-        }
-    
-        Self& setHandlers(std::regex resource, PNames pNames, Handlers handlers) {
-            regexResources_.push_back({
-                move(resource),
-                {
-                    move(pNames),
-                    move(handlers)
-                }
-            });
-    
-            return *this;
+            data[{forRegex.id, method}] = {
+                move(handler)
+            };
         }
     
         std::string handle(Request const& request) const {
+            auto method = request.method();
+            auto resource = url(request.target()).path();
+
+            Parameters params(resource);
+
             try {
-                auto data = getDataForCall(request);
-                auto& handler = getHandler(data);
+                auto id = getResourceid(resource, params);
+                auto& [handler] = getData({id, method}, resource);
                 
                 Transaction txn(Logic::get().connection());
-                auto res = handler(data.params, request, txn);
+                auto res = handler(params, request, txn);
                 txn.commit();
                 return res;
 
@@ -693,16 +743,12 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
 
         std::string const& getOr(std::string const& name, std::string const& other) const {
-            if (has(name)) {
+            try {
                 return queries_.at(name);
+            } catch (out_of_range) {
+                others_.push_back(other);
+                return others_.back();
             }
-
-            others_.push_back(other);
-            return others_.back();
-        }
-
-        bool has(std::string const& name) const noexcept {
-            return queries_.find(name) != queries_.end();
         }
 
         bool empty() const noexcept {
@@ -817,7 +863,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
     template <typename Object>
-    Object getById(IdType id, Transaction& txn, std::string const& space, std::string const& objectName = "") {
+    Object getById(IdType id, Transaction& txn, std::string const& space, std::string const& resource_ = "") {
         auto res = txn.exec_params(
             (
                 "SELECT * FROM %s.get_by_id($1);"_fmt % space
@@ -825,12 +871,10 @@ auto get(pqxx::result const& res, std::string const& name) {
             id
         );
 
-        auto& object = objectName != ""
-                     ? objectName
-                     : space;
+        auto& resource = (resource_ != "") ? resource_ : space;
 
         if (res.empty()) {
-            throw NotFound("%s with id = %d"_fmt % object % id);
+            throw NotFound("%s with id = %d"_fmt % resource % id);
         }
 
         return Object(res);
@@ -954,6 +998,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     public:
         static std::string getAll(Parameters const&, Request const&, Transaction&);
+        static std::string getOne(Parameters const&, Request const&, Transaction&);
         static std::string post(Parameters const&, Request const&, Transaction&);
         static std::string patchName(Parameters const&, Request const&, Transaction&);
         static std::string delete_(Parameters const&, Request const&, Transaction&);
@@ -988,6 +1033,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     public:
         static std::string getAll(Parameters const&, Request const&, Transaction&);
+        static std::string getOne(Parameters const&, Request const&, Transaction&);
         static std::string post(Parameters const&, Request const&, Transaction&);
         static std::string patchName(Parameters const&, Request const&, Transaction&);
         static std::string patchDescription(Parameters const&, Request const&, Transaction&);
@@ -998,25 +1044,31 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
 
-    class GroupsTeachersSubjects {
+    class GTS {
+        IdType id = 0;
         IdType group_id = 0;
         IdType teacher_id = 0;
         IdType subject_id = 0;
 
     private:
-        using Self = GroupsTeachersSubjects;
+        using Self = GTS;
     
     public:
-        explicit GroupsTeachersSubjects(pqxx::result::reference const&);
-        explicit GroupsTeachersSubjects(pqxx::result const&);
-        explicit GroupsTeachersSubjects(nlohmann::json const&);
+        explicit GTS(pqxx::result::reference const&);
+        explicit GTS(pqxx::result const&);
+        explicit GTS(nlohmann::json const&);
 
         nlohmann::json toJson() const;
     
     public:
         static
         Self getById(IdType id_, Transaction& txn) {
-            return AppLogic::getById<Self>(id_, txn, "groups_teachers_subjects");
+            return AppLogic::getById<Self>(
+                id_,
+                txn,
+                "gts",
+                "connection between teacher, group and subject"
+            );
         }
 
     public:
@@ -1460,9 +1512,9 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         auto patchName = Execution(
             txn,
-            "CALL faculty.patch_name($1, $2)"
+            "CALL faculty.patch_name($1, $2);"
         ).addException(
-            23503,
+            20503,
             NotFound("faculty with id = %d"_fmt % facultyId)
         );
         
@@ -1509,7 +1561,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             txn,
             "SELECT * FROM faculty.get_groups($1)"
         ).addException(
-            23503,
+            20503,
             NotFound("faculty with id = %d"_fmt % facultyId)
         );
 
@@ -1553,9 +1605,22 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         return toJsonList<Group>(
-            txn.exec("SELECT * FROM get_groups();")
+            txn.exec("SELECT * FROM group_.get();")
         )
         .dump();
+    }
+
+
+    DEF_HANDLER(Group::getOne) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        return getById(
+            params.get<IdType>("group_id"),
+            txn
+        )
+        .toJson().dump();
     }
 
     
@@ -1676,6 +1741,9 @@ auto get(pqxx::result const& res, std::string const& name) {
         ).addException(
             23503,
             NotFound("group with id = %d"_fmt % groupId)
+        ).addException(
+            23505,
+            Conflict("student with id = %d has already been added"_fmt % studentId)
         );
 
         addStudent_(groupId, studentId);
@@ -1734,7 +1802,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto groupId = params.get<IdType>("group_id");
         getById(groupId, txn);
 
-        return toJsonList<User>(
+        return toJsonList<Subject>(
             txn.exec_params(
                 "SELECT * FROM group_.get_subjects($1)",
                 groupId
@@ -1755,10 +1823,13 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         auto addSubject = Execution(
             txn,
-            "CALL group_.add_student($1, $2)"
+            "CALL group_.add_subject($1, $2)"
         ).addException(
             23503,
             NotFound("subject with id = %d"_fmt % subjectId)
+        ).addException(
+            23505,
+            Conflict("subject with id = %d has already been added"_fmt % subjectId)
         );
 
         addSubject(groupId, subjectId);
@@ -1826,6 +1897,19 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
             
 
+    DEF_HANDLER(Subject::getOne) {
+        User::authentication(request, txn).authorize(
+            Role::admin
+        );
+
+        return getById(
+            params.get<IdType>("subject_id"),
+            txn
+        )
+        .toJson().dump();
+    }
+
+
     DEF_HANDLER(Subject::post) {
         User::authentication(request, txn).authorize(
             Role::admin
@@ -1882,7 +1966,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
         auto newDescription = get(
             json::parse(request.body()),
-            "new_subject_name"
+            "new_subject_description"
         );
         auto subjectId = params.get<IdType>("subject_id");
 
@@ -1910,15 +1994,15 @@ auto get(pqxx::result const& res, std::string const& name) {
         Queries queries(request);
         
         if (queries.getOr("cascade", "n") == "y") {
-            txn.exec_params("CALL subject.delete_dependencies($1)", subjectid);
+            txn.exec_params("CALL subject.delete_dependencies($1);", subjectid);
         }
 
         auto deleteSubject = Execution(
             txn,
-            "CALL subject.delete($1)"
+            "CALL subject.delete($1);"
         ).addException(
             23503,
-            BadRequest("невозможно удалить группу, в которой есть студенты")
+            BadRequest("невозможно удалить предмет, с которым связанны преподаватели или группы")
         );
 
         deleteSubject(subjectid);
@@ -2003,7 +2087,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         auto addSubject = Execution(
             txn,
-            "CALL user.add_ubject_t($1, $2)"
+            "CALL user_.add_subject_t($1, $2)"
         ).addException(
             23503,
             NotFound("subject with id = %d"_fmt % subjectId)
@@ -2039,8 +2123,9 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     #define GET(field) field(get<decltype(field)>(ref, #field))
 
-    GroupsTeachersSubjects::GroupsTeachersSubjects(pqxx::result::reference const& ref)
-        : GET(group_id)
+    GTS::GTS(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(group_id)
         , GET(teacher_id)
         , GET(subject_id)
     {}
@@ -2048,16 +2133,17 @@ auto get(pqxx::result const& res, std::string const& name) {
     #undef GET
 
 
-    GroupsTeachersSubjects::GroupsTeachersSubjects(pqxx::result const& res)
-        : GroupsTeachersSubjects(getRow(res))
+    GTS::GTS(pqxx::result const& res)
+        : GTS(getRow(res))
     {}
 
 
     #define GET(field) field(get<decltype(field)>(j, #field))
     #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
     
-    GroupsTeachersSubjects::GroupsTeachersSubjects(nlohmann::json const& j)
-        : GET(group_id)
+    GTS::GTS(nlohmann::json const& j)
+        : GET_OR(id, 0)
+        , GET(group_id)
         , GET(teacher_id)
         , GET(subject_id)
     {}
@@ -2068,8 +2154,9 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     #define SET(field) {#field, field}
 
-    json GroupsTeachersSubjects::toJson() const {
+    json GTS::toJson() const {
         return json {
+            SET(id),
             SET(group_id),
             SET(teacher_id),
             SET(subject_id)
@@ -2079,20 +2166,46 @@ auto get(pqxx::result const& res, std::string const& name) {
     #undef SET
 
 
-    DEF_HANDLER(GroupsTeachersSubjects::post) {
+    DEF_HANDLER(GTS::post) {
         User::authentication(request, txn).authorize(
             Role::admin
         );
 
-        auto gts = GroupsTeachersSubjects(json::parse(request.body()));
+        auto gts = GTS(json::parse(request.body()));
 
         Group::getById(gts.group_id, txn);
         User::getById(gts.teacher_id, txn);
         Subject::getById(gts.subject_id, txn);
 
+        auto post = Execution(
+            txn,
+            "SELECT * FROM gts.post($1, $2, $3);"
+        ).addException(
+            10001,
+            NotFound(
+                "connection between teacher (id=%d) and subject (id=%s)"_fmt
+                % gts.teacher_id
+                % gts.subject_id
+            )
+        ).addException(
+            10002,
+            NotFound(
+                "connection between group (id=%d) and subject (id=%s)"_fmt
+                % gts.group_id
+                % gts.subject_id
+            )
+        ).addException(
+            23505,
+            Conflict(
+                "connection between group (id=%d), teacher (id=%d) and subject (id=%s)"_fmt
+                % gts.group_id
+                % gts.teacher_id
+                % gts.subject_id
+            )
+        );
+
         auto id = get<IdType>(
-            txn.exec_params(
-                "SELECT * FROM gts.post($1, $2, $3);",
+            post(
                 gts.group_id,
                 gts.teacher_id,
                 gts.subject_id
@@ -2103,45 +2216,38 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    DEF_HANDLER(GroupsTeachersSubjects::delete_) {
+    DEF_HANDLER(GTS::delete_) {
         User::authentication(request, txn).authorize(
             Role::admin
         );
 
-        auto gtsId = params.get<IdType>("gts_id");
-        
-        try {
-            auto gts = getById(gtsId, txn);
-        } catch (NotFound const&) {
-            throw NotFound(
-                "connection between teacher, group and subject with id = %d"_fmt
-                % gtsId
-            );
-        }
+        auto gts = getById(
+            params.get<IdType>("gts_id"),
+            txn
+        );
 
         txn.exec_params(
-            "SELECT * FROM gts.delete($1);",
-            gtsId
+            "CALL gts.delete($1);",
+            gts.id
         );
+
+        return "";
     }
 
 
-    DEF_HANDLER(GroupsTeachersSubjects::getSome) {
+    DEF_HANDLER(GTS::getSome) {
         User::authentication(request, txn).authorize(
             Role::admin
         );
 
         Queries queries(request);
-        auto groupId = stoi(queries.getOr("group_id", "0"));
-        auto teacherId = stoi(queries.getOr("teacher_id", "0"));
-        auto subjectId = stoi(queries.getOr("subject_id", "0"));
 
-        return toJsonList<GroupsTeachersSubjects>(
+        return toJsonList<GTS>(
             txn.exec_params(
                 "SELECT * FROM gts.get_some($1, $2, $3);",
-                groupId,
-                teacherId,
-                subjectId
+                stoi(queries.getOr("group_id", "0")),
+                stoi(queries.getOr("teacher_id", "0")),
+                stoi(queries.getOr("subject_id", "0"))
             )
         ).dump();
     }
@@ -2151,6 +2257,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 beast::string_view
 mime_type(beast::string_view path)
 {
+
     using beast::iequals;
     auto const ext = [&path]
     {
@@ -2212,218 +2319,142 @@ path_cat(
 
 AppLogic::HandlerManager handleManager{};
 
-void setHandlers() {
+void setHandlers(AppLogic::HandlerManager& manager) {
     using http::verb;
+    using namespace AppLogic;
+    using Set = HandlerManager::HandlerSetter;
 
-    #define MH(method, handler) pair<verb, AppLogic::Handler> {verb::method, handler}
+    #define SET(resource, ...) Set{__VA_ARGS__}.forResource(resource, manager);
 
-    handleManager
-    .setHandlers(
+    SET(
         "/auth",
-        {
-            {verb::post, AppLogic::User::auth}
-        }
+            {verb::post, User::auth}
     )
-    .setHandlers(
-        regex("/users/(\\d+)"),
-        {
-            "user_id"
-        },
-        {
-            {verb::get, AppLogic::User::getByIdR},
-            {verb::put, AppLogic::User::changeFullname},
-            {verb::delete_,AppLogic::User::delete_}
-        }
-    )
-    .setHandlers(
-        regex("/users/(\\d+)/password"),
-        {
-            "user_id"
-        },
-        {
-            {verb::patch, AppLogic::User::changePassword}
-        }
-    )
-    .setHandlers(
-        regex("/users/(\\d+)/fullname"),
-        {
-            "user_id"
-        },
-        {
-            {verb::patch, AppLogic::User::changeFullname}
-        }
-    )
-    .setHandlers(
-        regex("/users/(\\d+)/role"),
-        {
-            "user_id"
-        },
-        {
-            {verb::patch, AppLogic::User::changeRole}
-        }
-    )
-    .setHandlers(
+    SET(
         "/users",
-        {
-            {verb::get, AppLogic::User::getAll},
-            {verb::post, AppLogic::User::post}
-        }
+            {verb::get, User::getAll},
+            {verb::post, User::post}
     )
-    .setHandlers(
+    SET(
+        "/users/{user_id}",
+            {verb::get, User::getByIdR},
+            {verb::delete_, User::delete_}
+    )
+    SET(
+        "/users/{user_id}/password",
+            {verb::patch, User::changePassword}
+    )
+    SET(
+        "/users/{user_id}/fullname",
+            {verb::patch, User::changeFullname}
+    )
+    SET(
+        "/users/{user_id}/password",
+            {verb::patch, User::changeRole}
+    )
+
+
+    SET(
         "/faculties",
-        {
-            {verb::get, AppLogic::Faculty::getAll},
-            {verb::post, AppLogic::Faculty::post}
-        }
+            {verb::get, Faculty::getAll},
+            {verb::post, Faculty::post}
     )
-    .setHandlers(
-        regex("/faculties/(\\d+)"),
-        {
-            "faculty_id"
-        },
-        {
-            {verb::patch,  AppLogic::Faculty::patchName},
-            {verb::delete_, AppLogic::Faculty::delete_}
-        }
+    SET(
+        "/faculties/{faculty_id}",
+            {verb::delete_, Faculty::delete_}
     )
-    .setHandlers(
-        regex("/faculties/(\\d+)/groups"),
-        {
-            "faculty_id"
-        },
-        {
-            {verb::get,  AppLogic::Faculty::getGroups}
-        }
+    SET(
+        "/faculties/{faculty_id}/name",
+            {verb::patch, Faculty::patchName}
     )
-    .setHandlers(
-        regex("/groups/(\\d+)"),
-        {
-            "group_id"
-        },
-        {
-            {verb::put, AppLogic::Group::patchName},
-            {verb::delete_, AppLogic::Group::delete_}
-        }
+    SET(
+        "/faculties/{faculty_id}/groups",
+            {verb::get, Faculty::getGroups}
     )
-    .setHandlers(
+
+
+    SET(
         "/groups",
-        {
-            {verb::get, AppLogic::Group::getAll},
-            {verb::post, AppLogic::Group::post}
-        }
+            {verb::get, Group::getAll},
+            {verb::post, Group::post}
     )
-    .setHandlers(
-        regex("/groups/(\\d+)/students"),
-        {
-            "group_id"
-        },
-        {
-            {verb::get, AppLogic::Group::getStudents}
-        }
+    SET(
+        "/groups/{group_id}",
+            {verb::get, Group::getOne},
+            {verb::delete_, Group::delete_}
     )
-    .setHandlers(
-        regex("/groups/(\\d+)/subjects"),
-        {
-            "group_id"
-        },
-        {
-            {verb::get, AppLogic::Group::getSubjects}
-        }
+    SET(
+        "/groups/{group_id}/students",
+            {verb::get, Group::getStudents}
     )
-    .setHandlers(
-        regex("/groups/(\\d+)/subjects/(\\d+)"),
-        {
-            "group_id",
-            "subject_id"
-        },
-        {
-            {verb::post, AppLogic::Group::addSubject},
-            {verb::delete_, AppLogic::Group::deleteSubject},
-        }
+    SET(
+        "/groups/{group_id}/name",
+            {verb::patch, Group::patchName}
     )
-    .setHandlers(
-        regex("/groups/(\\d+)/students/(\\d+)"),
-        {
-            "group_id",
-            "student_id"
-        },
-        {
-            {verb::post, AppLogic::Group::addStudent},
-            {verb::delete_, AppLogic::Group::deleteStudent},
-        }
+    SET(
+        "/groups/{group_id}/subjects",
+            {verb::get, Group::getSubjects}
     )
-    .setHandlers(
-        regex("/subjects/(\\d+)"),
-        {
-            "subject_id"
-        },
-        {
-            {verb::delete_, AppLogic::Subject::delete_}
-        }
+    SET(
+        "/groups/{group_id}/subjects/{subject_id}",
+            {verb::post, Group::addSubject},
+            {verb::delete_, Group::deleteSubject}
     )
-    .setHandlers(
-        regex("/subjects/(\\d+)/name"),
-        {
-            "subject_id"
-        },
-        {
-            {verb::patch, AppLogic::Subject::patchName}
-        }
+    SET(
+        "/groups/{group_id}/students/{student_id}",
+            {verb::post, Group::addStudent},
+            {verb::delete_, Group::deleteStudent},
     )
-    .setHandlers(
-        regex("/subjects/(\\d+)/description"),
-        {
-            "subject_id"
-        },
-        {
-            {verb::patch, AppLogic::Subject::patchDescription}
-        }
-    )
-    .setHandlers(
+
+
+    SET(
         "/subjects",
-        {
-            {verb::get, AppLogic::Subject::getAll},
-            {verb::post, AppLogic::Subject::post}
-        }
+            {verb::get, Subject::getAll},
+            {verb::post, Subject::post}
     )
-    .setHandlers(
-        regex("/subjects/(\\d+)/groups"),
-        {
-            "subject_id"
-        },
-        {
-            {verb::get, AppLogic::Subject::getGroups}
-        }
+    SET(
+        "/subjects/{subject_id}",
+            {verb::get, Subject::getOne},
+            {verb::delete_, Subject::delete_}
     )
-    .setHandlers(
-        regex("/subjects/(\\d+)/teachers"),
-        {
-            "subject_id"
-        },
-        {
-            {verb::get, AppLogic::Subject::getTeachers}
-        }
+    SET(
+        "/subjects/{subject_id}/name",
+            {verb::patch, Subject::patchName}
     )
-    .setHandlers(
-        regex("/teacher/(\\d+)/subjects"),
-        {
-            "teacher_id"
-        },
-        {
-            {verb::get, AppLogic::User::Teacher::getSubjects}
-        }
+    SET(
+        "/subjects/{subject_id}/description",
+            {verb::patch, Subject::patchDescription}
     )
-    .setHandlers(
-        regex("/teacher/(\\d+)/subjects/(\\d+)"),
-        {
-            "teacher_id",
-            "subject_id"
-        },
-        {
-            {verb::post, AppLogic::User::Teacher::addSubject},
-            {verb::delete_, AppLogic::User::Teacher::deleteSubject}
-        }
-    );
+    SET(
+        "/subjects/{subject_id}/groups",
+            {verb::get, Subject::getGroups}
+    )
+    SET(
+        "/subjects/{subject_id}/teachers",
+            {verb::get, Subject::getTeachers}
+    )
+
+
+    SET(
+        "/teachers/{teacher_id}/subjects",
+            {verb::get, User::Teacher::getSubjects}
+    )
+    SET(
+        "/teachers/{teacher_id}/subjects/{subject_id}",
+            {verb::post, User::Teacher::addSubject},
+            {verb::delete_, User::Teacher::deleteSubject}
+    )
+
+
+    SET(
+        "/gts",
+            {verb::post, GTS::post},
+            {verb::get, GTS::getSome}
+    )
+    SET(
+        "/gts/{gts_id}",
+            {verb::delete_, GTS::delete_}
+    )
 }
 
 http::message_generator handle_request(http::request<http::string_body>&& req) {
@@ -2617,7 +2648,7 @@ private:
 #include <fstream>
 
 int main(int argc, char* argv[]) {
-    setHandlers();
+    setHandlers(handleManager);
 
     char* argv2[] = {
         "name",
