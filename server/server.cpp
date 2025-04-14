@@ -30,6 +30,7 @@
 #include <nlohmann/json.hpp>
 
 using namespace std;
+using namespace chrono;
 using json = nlohmann::json;
 
 namespace beast = boost::beast;
@@ -43,6 +44,9 @@ using boost::urls::url;
 
 namespace AppLogic
 {
+    using IdType = int;
+
+
 
 boost::format operator""_fmt(char const* cStr, std::size_t size) {
     return boost::format(string(cStr, size));
@@ -259,6 +263,22 @@ auto get(pqxx::result::reference const& row, std::string const& name) {
 }
 
 template <class T = std::string>
+auto getOr(pqxx::result::reference const& row, std::string const& name, T const& other) {
+    try {
+        return row.at(name).as<T>();
+    } catch (std::out_of_range) {
+        return other;
+    } catch (pqxx::unexpected_null) {
+        return other;
+    }
+}
+
+template <class Container, class T>
+bool has(Container const& c, T const& value) {
+    return find(c.begin(), c.end(), value) != c.end();
+}
+
+template <class T = std::string>
 auto get(pqxx::result const& res, std::string const& name) {
     if (res.size() != 1) {
         throw std::runtime_error(
@@ -270,6 +290,37 @@ auto get(pqxx::result const& res, std::string const& name) {
 }
 
     using Transaction = pqxx::work;
+    using Timestamp = std::chrono::system_clock::time_point;
+
+
+    Timestamp parseTimestamp(std::string const& str) {
+        istringstream ss(str);
+        tm t{};
+        ss >> get_time(&t, "%Y-%m-%d %H:%M:%S");
+    
+        if (ss.fail()) {
+            throw std::runtime_error{"failed to parse time string"};
+        }
+    
+        std::time_t tt = mktime(&t); 
+        if (tt == -1) {
+            throw std::runtime_error{"mktime/timegm failed"};
+        }
+    
+        return std::chrono::system_clock::from_time_t(tt);
+    }
+
+    std::string strTime(Timestamp const& time) {
+        time_t tt = chrono::system_clock::to_time_t(time);
+
+        if (tm* ptm = localtime(&tt); ptm) {
+            return (
+                stringstream{} << put_time(ptm, "%Y-%m-%d %H:%M:%S")
+            ).str();
+        }
+
+        throw std::runtime_error("localtime failed");
+    }
 
 
     struct Config {
@@ -294,132 +345,247 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
     };
 
-    class Role {
-    public:
-        using Id = int;
-    
-    private:
-        map<std::string, Id>::const_iterator it{};
-    
-    private:
-        explicit
-        Role(string name) {
-            auto [it_, succes] = rolesRegistry.try_emplace(move(name), -1);
 
-            if (succes) {
-                it = it_;
-            }
-        }
+    template <class D, class Impl>
+    class DEnum {
+    protected:        
+        using Opt_ = std::optional<Impl>;
+        using Registry_ = std::map<std::string, Opt_>;
+        using It_ = typename Registry_::iterator;
 
+    protected:
+        It_ it_{};
+
+    protected:
         explicit
-        Role(decltype(it) it_)
-            : it(it_)
+        DEnum(std::string name)
+            : it_(
+                registry().try_emplace(
+                    std::move(name),
+                    std::nullopt
+                ).first
+            )
         {}
 
-    public:
-        Role(Role&&) noexcept = default;
-        Role(Role const&) noexcept = default;
+        explicit
+        DEnum(It_ it)
+            : it_(it)
+        {}
 
-        Role& operator=(Role&&) noexcept = default;
-        Role& operator=(Role const&) noexcept = default;
-
-        ~Role() noexcept = default;
-
-        friend
-        bool operator==(Role const& lhs, Role const& rhs) noexcept {
-            return lhs.it == rhs.it;
+        std::string const& name() const noexcept {
+            return it_->first;
         }
 
-        friend
-        bool operator!=(Role const& lhs, Role const& rhs) noexcept {
-            return not (lhs == rhs);
+        Opt_& opt() const noexcept {
+            return it_->second;
         }
 
-        Id id() const {
-            if (it->second == -1) throw runtime_error(
-                "id не был назначен"
+        Impl const& getElem() const {
+            if (opt().has_value()) {
+                return *opt();
+            }
+
+            throw std::runtime_error("element '" + name() + "' not registered yet");
+        }
+    
+    protected:
+        static
+        Registry_& registry() noexcept {
+            return D::registry_;
+        }
+
+        template <typename... Ts>
+        static
+        void init(std::string const& name, Ts&&... ts) {
+            at(name).opt().emplace(
+                std::forward<Ts>(ts)...
             );
-
-            return it->second;
-        }
-
-        string const& name() const {
-            return it->first;
-        }
-    
-    private:
-        friend class Logic;
-
-        static
-        pqxx::result getRoles(Transaction& transaction) {
-            return transaction.exec("SELECT * FROM roles;");
         }
 
         static
-        void setRolesId(Transaction& transaction) {
-            auto res = getRoles(transaction);
-
-            if (res.size() != rolesRegistry.size()) {
-                throw runtime_error("неверное количество зарегестрированных ролей");
-            }
-
-            for (auto const& row : res) {              
-                auto [id, name] = row.as<int, string>();
-                    
-                try {
-                    rolesRegistry.at(name) = id;
-                } catch (out_of_range) {
-                    throw runtime_error("неизвестное имя роли: " + name);
-                };
-            }
-        }
-
-        static
-        void insertRoles(Transaction& transaction) {
-            if (rolesRegistry.empty()) {
-                throw runtime_error("нет зарегистрированных ролей");
+        D at(std::string const& name) {
+            if (auto it = registry().find(name); it != registry().end()) {
+                return {it};
             }
             
-            string query = "INSERT INTO roles (name) VALUES ";
-
-            for (auto& [name, _] : rolesRegistry) {
-                query += " ('" + name + "'),";
-            }
-            
-            query.back() = ';';
-            transaction.exec(query);
+            throw runtime_error("unknown element's name: '" + name + "'");
         }
 
-    public:
-        static
-        Role fromId(Id id) {
-            auto it = find_if(rolesRegistry.cbegin(), rolesRegistry.cend(), [&] (auto pr) {
-                return pr.second == id;
-            });
-
-            if (it != rolesRegistry.cend()) {
-                return Role(it);
-            }
-
-            throw runtime_error("не зарегистрированно роли с id = " + to_string(id));
+        friend
+        bool operator==(DEnum const& lhs, DEnum const& rhs) noexcept {
+            return lhs.it_ == rhs.it_;
         }
-    
-    private:
-        static std::map<std::string, Id> rolesRegistry;
-            
-    public:
-        static Role admin;
-        static Role teacher;
-        static Role student;
+
+        friend
+        bool operator!=(DEnum const& lhs, DEnum const& rhs) noexcept {
+            return not (lhs == rhs);
+        }        
     };
 
-    map<string, Role::Id> Role::rolesRegistry{};
     
-    #define ROLE_REGISTRATION(name) AppLogic::Role AppLogic::Role::name(#name);
+    template <class Elem>
+    class EnumFromTable
+        : public DEnum<EnumFromTable<Elem>, Elem>
+    {
+        using Self_ = EnumFromTable;
+        using Base = DEnum<Self_, Elem>;
+        
+        friend Base;
+
+        using Base::init;
+        using Base::getElem;
+        using Base::registry;
+    
+    public:
+        using Registry = typename Base::Registry_;    
+        using Base::name;
+
+    public:
+        EnumFromTable(typename Base::It_ it)
+            : Base(it)
+        {}
+
+        EnumFromTable(Base base)
+            : Base(base)
+        {}
+
+        explicit
+        EnumFromTable(std::string const& name)
+            : Base(name)
+        {}
+
+        static
+        void initialize(std::string const& tableName, Transaction& txn) {
+            if (getElems(tableName, txn).empty()) {
+                insertIntoTable(tableName, txn);
+            }
+
+            elemsInit(tableName, txn);
+        }
+
+        IdType id() const {
+            return getElem().id;
+        }
+
+        static
+        Self_ fromId(IdType id) {
+            auto it = find_if(
+                registry().begin(),
+                registry().end(),
+                [&] (auto& pr) {
+                    auto& [name, opt] = pr;
+
+                    if (not opt.has_value()) {
+                        throw std::runtime_error("element '" + name + "' not registered yet");
+                    }
+
+                    return opt->id == id;
+                }
+            );
+
+            if (it != registry().end()) {
+                return {it};
+            }
+
+            throw runtime_error("unregistered element with id = " + to_string(id));
+        }
+
+    private:
+        static
+        pqxx::result getElems(std::string const& tableName, Transaction& txn) {
+            return txn.exec(
+                (
+                    "SELECT * FROM %s;"_fmt % tableName
+                ).str()
+            );
+        }
+
+        static
+        void insertIntoTable(std::string const& tableName, Transaction& txn) {
+            for (auto& [name, _] : registry()) {              
+                txn.exec_params(
+                    (
+                        "INSERT INTO %s (name) VALUES ($1);"_fmt % tableName
+                    ).str(),
+                    name
+                );
+            }
+        }
+
+        static
+        void elemsInit(std::string const& tableName, Transaction& txn) {
+            for (auto const& row : getElems(tableName, txn)) {              
+                init(
+                    get(row, "name"),
+                    Elem{row}
+                );
+            }
+        }
+
+    private:
+        static Registry registry_;
+    };
+
+   
+
+    namespace Roles
+    {
+        struct Table {
+            IdType id = 0;
+            std::string name{};
+
+        public:
+            Table(pqxx::result::reference const& ref)
+                : id(get<IdType>(ref, "id"))
+                , name(get(ref, "name"))
+            {}
+        };
+        
+        using Role = EnumFromTable<Table>;
+    
+        extern Role admin;
+        extern Role teacher;
+        extern Role student;
+        extern Role none;    
+    }
+
+    template <>
+    EnumFromTable<Roles::Table>::Registry EnumFromTable<Roles::Table>::registry_{};
+    
+    using Roles::Role;
+
+    #define ROLE_REGISTRATION(name) Roles::Role Roles::name(#name);
 
     ROLE_REGISTRATION(admin);
     ROLE_REGISTRATION(teacher);
     ROLE_REGISTRATION(student);
+    ROLE_REGISTRATION(none);
+
+    namespace QuestionTypes
+    {
+        struct Table {
+            IdType id = 0;
+            std::string name{};
+
+        public:
+            Table(pqxx::result::reference const& ref)
+                : id(get<IdType>(ref, "id"))
+                , name(get(ref, "name"))
+            {}
+        };
+        
+        using QuestionType = EnumFromTable<Table>;
+    
+        extern QuestionType multipleChoice; 
+    }
+
+    template <>
+    EnumFromTable<QuestionTypes::Table>::Registry EnumFromTable<QuestionTypes::Table>::registry_{};
+    
+    using QuestionTypes::QuestionType;
+
+    QuestionType QuestionTypes::multipleChoice("multipleChoice");
+    
 
     class Parameters {
         std::map<std::string, std::string> params_{};
@@ -501,12 +667,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             )
         {
             Transaction txn(connection_);
-            
-            if (Role::getRoles(txn).empty()) {
-                Role::insertRoles(txn);
-            }
-        
-            Role::setRolesId(txn);
+            Role::initialize("roles", txn);
+            QuestionType::initialize("questions_types", txn);
             txn.commit();
         }
     
@@ -769,7 +931,6 @@ auto get(pqxx::result const& res, std::string const& name) {
         return res.front();
     }
 
-    using IdType = int;
 
     template <typename T>
     nlohmann::json toJsonList(pqxx::result const& result) {
@@ -880,7 +1041,11 @@ auto get(pqxx::result const& res, std::string const& name) {
         return Object(res);
     }
 
+
+    
+
     class User {
+    public:
         IdType id = 0;
         IdType role_id = 0;
 
@@ -905,6 +1070,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     public:
         struct IMyself {
             IdType id = 0;
+            Role role = Roles::none;
         };
 
         using SubjectWithRights = std::variant<Role, IMyself>;
@@ -1076,7 +1242,291 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string post(Parameters const&, Request const&, Transaction&);
         static std::string delete_(Parameters const&, Request const&, Transaction&);
     };
+
+
+    class Attempt;
+    class Answer;
+
+    struct Test {
+        IdType id = 0;
+        IdType teacher_subject_id = 0;
+
+        std::string name{};
+        std::string description{};
+
+        int questions_count = 0;
+        double max_points = 0;
         
+        int attempts_limit = 0;
+        std::string final_attempt_is{};
+
+        bool show_previous_answers = false;
+        bool show_results_details = false;
+        bool only_for_my_groups = false;
+
+        int time_limit = 0;
+
+        std::string available_from{};
+        std::string available_until{};
+    
+    public:
+        explicit Test(pqxx::result::reference const&);
+        explicit Test(pqxx::result const&);
+        explicit Test(nlohmann::json const&);
+
+        nlohmann::json toJson() const;
+        
+        void checkTimePeriod() const;
+        void checkDuration(Attempt const& attempt) const;
+        void checkAttemptCnt(int) const;
+    
+    public:
+        static
+        void toAnswer(Answer, IdType, Transaction&);
+
+        static
+        Test getById(IdType id_, Transaction& txn) {
+            return AppLogic::getById<Test>(
+                id_,
+                txn,
+                "test"
+            );
+        }
+    
+        static
+        nlohmann::json getFull_(IdType testId, Role, Transaction&);
+
+    public:
+        static std::string getSome(Parameters const&, Request const&, Transaction&);
+        static std::string getOne(Parameters const&, Request const&, Transaction&);
+        static std::string getFull(Parameters const&, Request const&, Transaction&);
+        static std::string getQuestions(Parameters const&, Request const&, Transaction&);
+        static std::string getGroups(Parameters const&, Request const&, Transaction&);
+        static std::string getStudents(Parameters const&, Request const&, Transaction&);
+        static std::string getStudentsResults(Parameters const&, Request const&, Transaction&);
+        static std::string getOneStudentResult(Parameters const&, Request const&, Transaction&);
+        static std::string getStudentAttempts(Parameters const&, Request const&, Transaction&);
+        static std::string getStudentOneAttempt(Parameters const&, Request const&, Transaction&);
+        static std::string getStudentOneAnswers(Parameters const&, Request const&, Transaction&);
+        static std::string getStudentOneResults(Parameters const&, Request const&, Transaction&);
+
+        static std::string post(Parameters const&, Request const&, Transaction&);
+        static std::string addQuestion(Parameters const&, Request const&, Transaction&);
+        static std::string addIgnoredStudent(Parameters const&, Request const&, Transaction&);
+        static std::string addIgnoredGroup(Parameters const&, Request const&, Transaction&);
+        static std::string addAttempt(Parameters const&, Request const&, Transaction&);
+        static std::string addAnswers(Parameters const&, Request const&, Transaction&);
+
+        static std::string delete_(Parameters const&, Request const&, Transaction&);
+        static std::string deleteQuestion(Parameters const&, Request const&, Transaction&);
+        static std::string deleteIgnoredStudent(Parameters const&, Request const&, Transaction&);
+        static std::string deleteIgnoredGroup(Parameters const&, Request const&, Transaction&);
+
+        static std::string putTest(Parameters const&, Request const&, Transaction&);
+        static std::string putQuestion(Parameters const&, Request const&, Transaction&);
+        
+        static std::string changeTestForMyGroup(Parameters const&, Request const&, Transaction&);
+        static std::string changeQuestionPoints(Parameters const&, Request const&, Transaction&);
+    };
+
+    struct Result {
+        IdType id = 0;
+        IdType answer_id = 0;
+
+        double percentage = 0;
+        double points = 0;
+
+        nlohmann::json details{};
+    
+    public:
+        Result() = default;
+        explicit Result(pqxx::result::reference const&);
+        explicit Result(pqxx::result const&);
+        explicit Result(nlohmann::json const&);
+
+        nlohmann::json toJson() const;
+    };
+
+
+    struct QuestionTable {
+        IdType id = 0;
+        IdType type_id = 0;
+        IdType test_id = 0;
+
+        int number = 0;
+        double max_points = 0;
+
+        std::string question_text{};
+
+        nlohmann::json specification{};
+        nlohmann::json right_answer{};
+
+    public:
+        explicit QuestionTable(pqxx::result::reference const&);
+        explicit QuestionTable(pqxx::result const&);
+        explicit QuestionTable(nlohmann::json const&);
+
+        nlohmann::json toJson() const;
+
+        IdType post(IdType testId, Transaction& txn) const;
+    
+    public:
+        static
+        QuestionTable getById(IdType id_, Transaction& txn) {
+            return AppLogic::getById<QuestionTable>(
+                id_,
+                txn,
+                "questions"
+            );
+        
+        }
+
+        static
+        nlohmann::json getByTestId(IdType, Role, Transaction&);
+    };
+
+
+    struct QuestionBase
+        : public QuestionTable 
+    {
+        QuestionBase(QuestionType type, QuestionTable&& impl)
+            : QuestionTable(std::move(impl))
+        {
+            if (type_id != type.id()) {
+                throw std::runtime_error(
+                    (
+                        "ожидался тип вопроса %s (id=%d), получен %s (id=%d)"_fmt
+                        % type.name()
+                        % type.id()
+                        % QuestionType::fromId(type_id).name()
+                        % type_id
+                    ).str()
+                );
+            }
+        }
+
+    public:
+        virtual Result checkAnswer(Answer const&) const = 0;
+    };
+
+
+    class MultipleChoice
+        : public QuestionBase
+    {
+    public:
+        MultipleChoice(QuestionTable&& impl)
+            : QuestionBase(
+                QuestionTypes::multipleChoice,
+                std::move(impl)
+            )
+        {}
+
+        Result checkAnswer(Answer const&) const override;
+    };
+
+
+    class Question {
+        std::unique_ptr<QuestionBase> ptr_{nullptr};
+
+    private:
+        static
+        QuestionBase* create(QuestionTable impl);
+
+    public:
+        template <typename... Ts>
+        explicit
+        Question(Ts&&... ts)
+            : ptr_(create(std::forward<Ts>(ts)...))
+        {}
+
+        nlohmann::json toJson() const {
+            return ptr_->toJson();
+        }
+
+        decltype(auto) getImpl() const noexcept {
+            return static_cast<QuestionTable const&> (*ptr_);
+        }
+
+        Result checkAnswer(Answer const& answer) const {
+            return ptr_->checkAnswer(answer);
+        }
+
+    public:
+        static
+        Question getById(IdType id, Transaction& txn) {
+            return Question(
+                QuestionTable::getById(id, txn)
+            );
+        }
+    };
+
+
+    QuestionBase* Question::create(QuestionTable impl) {
+        using namespace QuestionTypes;
+
+        auto type = QuestionType::fromId(impl.type_id);
+
+        return static_cast<QuestionBase*>(
+            type == multipleChoice ? new MultipleChoice(move(impl))
+          : nullptr
+        );
+    }
+        
+
+    struct Answer {
+        IdType id = 0;
+        IdType question_id = 0;
+        IdType attempt_id = 0;
+
+        nlohmann::json answer{};
+    
+    public:
+        explicit Answer(pqxx::result::reference const&);
+        explicit Answer(pqxx::result const&);
+        explicit Answer(nlohmann::json const&);
+
+        nlohmann::json toJson() const;
+    
+    public:
+        static
+        Answer getById(IdType id_, Transaction& txn) {
+            return AppLogic::getById<Answer>(id_, txn, "answer");
+        }
+    };
+
+
+    struct Attempt {
+        IdType id = 0;
+        IdType student_id = 0;
+        IdType test_id = 0;
+
+        int number = 0;
+        double points = 0;
+
+        std::string start{};
+        std::string finish{};
+    
+    public:
+        explicit Attempt(pqxx::result::reference const&);
+        explicit Attempt(pqxx::result const&);
+
+        void loadAnswersResults(pqxx::result::reference const&);
+
+        nlohmann::json toJson() const;
+        void checkOwner(User const&) const;
+
+        Timestamp startTime() const;
+        Timestamp finishTime() const;
+
+        void setStartTime(Timestamp const&);
+        void setFinishTime(Timestamp const&);
+
+    public:
+        static
+        Attempt getById(IdType id_, Transaction& txn) {
+            return AppLogic::getById<Attempt>(id_, txn, "attempt");
+        }
+    };
 
 // -----------------------------------------------------------------------------
 
@@ -1175,7 +1625,10 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto index = subject.index();
 
         if (index == 0) return get<Role>(subject) == role();
-        if (index == 1) return get<IMyself>(subject).id == id;
+        if (index == 1) {
+            auto i = get<IMyself>(subject);
+            return i.id == id and (i.role != Roles::none or i.role == role());
+        }
     }
     
 
@@ -1234,7 +1687,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto requester = authentication(request, txn);
 
         requester.authorize({
-            Role::admin, IMyself{userId}
+            Roles::admin, IMyself{userId}
         });
 
         if (requester.id == userId) {
@@ -1250,10 +1703,10 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto requester = authentication(request, txn);
 
         requester.authorize({
-            Role::admin, IMyself{userId}
+            Roles::admin, IMyself{userId}
         });
 
-        auto isAdmin = requester.role() == Role::admin;
+        auto isAdmin = requester.role() == Roles::admin;
         auto user = getById(userId, txn);
 
         if (isAdmin and user.changed_password) {
@@ -1281,7 +1734,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(User::getAll) {
         authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         Queries queries(request);
@@ -1305,7 +1758,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(User::post) {
         authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
             
         auto j = json::parse(request.body());
@@ -1343,7 +1796,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(User::changeFullname) {
         authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
             
         auto userId = params.get<IdType>("user_id");
@@ -1369,11 +1822,11 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     void User::deleteDependencies(Transaction& txn) {
-        if (role() == Role::admin) {
+        if (role() == Roles::admin) {
             return;
         }
 
-        if (role() == Role::student) {
+        if (role() == Roles::student) {
             txn.exec_params("CALL user_.delete_student_dependencies($1);", id);
         } else {
             txn.exec_params("CALL user_.delete_teacher_dependencies($1);", id);
@@ -1383,14 +1836,14 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(User::changeRole) {
         authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto userId = params.get<IdType>("user_id");
         auto user = getById(userId, txn);
 
         auto newRoleId = Role::fromId(
-            get<Role::Id>(
+            get<IdType>(
                 json::parse(request.body()),
                 "new_role_id"
             )
@@ -1407,7 +1860,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(User::delete_) {
         authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         Queries queries(request);
@@ -1423,13 +1876,13 @@ auto get(pqxx::result const& res, std::string const& name) {
             "CALL user_.delete($1);"
         ).addTrigger(
             23503,
-            [&] { return user.role() == Role::teacher; },
+            [&] { return user.role() == Roles::teacher; },
             BadRequest(
                 "невозможно удалить преподавателя, т.к. существуют связанные с ним групы и предметы"
             )
         ).addTrigger(
             23503,
-            [&] { return user.role() == Role::student; },
+            [&] { return user.role() == Roles::student; },
             BadRequest(
                 "невозможно удалить студента, т.к. существуют связанные с ним тесты"
             )
@@ -1466,7 +1919,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Faculty::getAll) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         return toJsonList<Faculty>(
@@ -1478,7 +1931,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Faculty::post) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto name = get(
@@ -1501,7 +1954,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Faculty::patchName) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto facultyId = params.get<IdType>("faculty_id");
@@ -1525,7 +1978,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Faculty::delete_) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto facultyId = params.get<IdType>("faculty_id");
@@ -1552,7 +2005,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Faculty::getGroups) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto facultyId = params.get("faculty_id");
@@ -1601,7 +2054,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::getAll) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         return toJsonList<Group>(
@@ -1613,7 +2066,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::getOne) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         return getById(
@@ -1626,7 +2079,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(Group::post) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
     
         auto j = json::parse(request.body());
@@ -1655,7 +2108,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::patchName) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
     
         auto groupId = params.get("group_id");
@@ -1679,7 +2132,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(Group::delete_) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
@@ -1706,7 +2159,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::getStudents) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
@@ -1724,14 +2177,14 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(Group::addStudent) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
         auto studentId = params.get<IdType>("student_id");
         auto user = User::getById(studentId, txn);
 
-        if (user.role() != Role::student) {
+        if (user.role() != Roles::student) {
             throw BadRequest("пользователь с id = %d не является студентом"_fmt % studentId);
         }
 
@@ -1753,7 +2206,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::deleteStudent) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
@@ -1796,7 +2249,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::getSubjects) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
@@ -1814,7 +2267,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(Group::addSubject) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
@@ -1839,7 +2292,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Group::deleteSubject) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto groupId = params.get<IdType>("group_id");
@@ -1885,7 +2338,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::getAll) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
     
         return toJsonList<Subject>(
@@ -1899,7 +2352,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::getOne) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         return getById(
@@ -1912,7 +2365,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::post) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
     
         auto j = json::parse(request.body());
@@ -1937,7 +2390,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::patchName) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
     
         auto newName = get(
@@ -1961,7 +2414,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         
     DEF_HANDLER(Subject::patchDescription) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
     
         auto newDescription = get(
@@ -1985,7 +2438,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::delete_) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto subjectid = params.get<IdType>("subject_id");
@@ -2012,7 +2465,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::getGroups) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto subjectId = params.get<IdType>("subject_id");
@@ -2030,7 +2483,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(Subject::getTeachers) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto subjectId = params.get<IdType>("subject_id");
@@ -2048,7 +2501,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(User::Teacher::getSubjects) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto teacher = getById(
@@ -2056,7 +2509,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             txn
         );
 
-        if (teacher.role() != Role::teacher) {
+        if (teacher.role() != Roles::teacher) {
             throw BadRequest("user with id = %d is not a teacher"_fmt % teacher.id);
         }
 
@@ -2072,7 +2525,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     DEF_HANDLER(User::Teacher::addSubject) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto teacher = getById(
@@ -2081,7 +2534,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
         auto subjectId = params.get<IdType>("subject_id");
 
-        if (teacher.role() != Role::teacher) {
+        if (teacher.role() != Roles::teacher) {
             throw BadRequest("user with id = %d is not a teacher"_fmt % teacher.id);
         }
 
@@ -2100,7 +2553,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(User::Teacher::deleteSubject) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto teacher = getById(
@@ -2119,6 +2572,9 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         return "";
     }
+
+
+    
 
 
     #define GET(field) field(get<decltype(field)>(ref, #field))
@@ -2168,7 +2624,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(GTS::post) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto gts = GTS(json::parse(request.body()));
@@ -2218,7 +2674,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(GTS::delete_) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         auto gts = getById(
@@ -2237,7 +2693,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     DEF_HANDLER(GTS::getSome) {
         User::authentication(request, txn).authorize(
-            Role::admin
+            Roles::admin
         );
 
         Queries queries(request);
@@ -2250,6 +2706,990 @@ auto get(pqxx::result const& res, std::string const& name) {
                 stoi(queries.getOr("subject_id", "0"))
             )
         ).dump();
+    }
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+
+    Test::Test(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(teacher_subject_id)
+        , GET(name)
+        , GET(description)
+        , GET(questions_count)
+        , GET(max_points)
+        , GET(attempts_limit)
+        , GET(final_attempt_is)
+        , GET(show_previous_answers)
+        , GET(show_results_details)
+        , GET(only_for_my_groups)
+        , GET(time_limit)
+        , GET(available_from)
+        , GET(available_until)
+    {}
+
+    #undef GET
+
+
+    Test::Test(pqxx::result const& res)
+        : Test(getRow(res))
+    {}
+
+
+    #define GET(field) field(get<decltype(field)>(j, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    Test::Test(nlohmann::json const& j)
+        : GET(name)
+        , GET(description)
+        , GET(questions_count)
+        , GET(attempts_limit)
+        , GET(final_attempt_is)
+        , GET(show_previous_answers)
+        , GET(show_results_details)
+        , GET(only_for_my_groups)
+        , GET(time_limit)
+        , GET(available_from)
+        , GET(available_until)
+    {}
+
+    #undef GET_OR
+    #undef GET
+
+
+    #define SET(field) {#field, field}
+
+    json Test::toJson() const {
+        return json {
+            SET(id),
+            SET(teacher_subject_id),
+            SET(name),
+            SET(description),
+            SET(questions_count),
+            SET(attempts_limit),
+            SET(final_attempt_is),
+            SET(show_previous_answers),
+            SET(show_results_details),
+            SET(only_for_my_groups),
+            SET(time_limit),
+            SET(available_from),
+            SET(available_until)
+        };
+    }
+
+    #undef SET
+
+    void Test::checkTimePeriod() const {
+        auto from = parseTimestamp(available_from);
+        auto until = parseTimestamp(available_until);
+        auto now = system_clock::now();
+
+        if (now < from or until < now) {
+            throw Conflict("на данный момент тест не доступен (GONE добавь)");
+        }
+    }
+
+
+    void Test::checkDuration(Attempt const& attempt) const {
+        auto start = parseTimestamp(attempt.start);
+        auto now = system_clock::now();
+        auto timeDiff = duration_cast<minutes>(now - start).count();
+
+        if (timeDiff > time_limit + 2) {
+            throw Conflict("время вышло (GONE добавь)");
+        }
+    }
+
+
+    void Attempt::checkOwner(User const& student) const {
+        if (student_id != student.id) {
+            throw NotEnoughRights("студент не начинал этой попытки");
+        }
+    }
+
+
+    void Test::checkAttemptCnt(int number) const {
+        if (number != questions_count) {
+            throw BadRequest("неверное количество ответовююююю");
+        }
+    }
+
+
+    void Test::toAnswer(Answer answer, IdType attemptId, Transaction& txn) {
+        auto question = Question::getById(
+            answer.question_id,
+            txn
+        );
+
+        auto res = txn.exec_params(
+            "SELECT * FROM test.post_answer($1, $2, $3);",
+            question.getImpl().id,
+            attemptId,
+            answer.answer.dump()
+        );
+
+        answer.id = get<IdType>(res, "id");
+        auto result = question.checkAnswer(answer);
+
+        txn.exec_params(
+            "SELECT * FROM test.post_result($1, $2, $3, $4);",
+            result.answer_id,
+            result.percentage,
+            result.points,
+            result.details.dump()
+        );
+    }
+
+
+    DEF_HANDLER(Test::getSome) {
+        auto teacher = User::authentication(request, txn);
+        teacher.authorize(Roles::teacher);
+
+        Queries queries(request);
+
+        return toJsonList<Test>(
+            txn.exec_params(
+                "SELECT * FROM test.get_some($1, $2, $3);",
+                stoi(queries.getOr("group_id", "0")),
+                teacher.id,
+                stoi(queries.getOr("subject_id", "0"))
+            )
+        ).dump();
+    }
+
+
+    DEF_HANDLER(Test::getOne) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        return getById(
+            params.get<IdType>("test_id"),
+            txn
+        )
+        .toJson().dump();
+    }
+
+    
+    json Test::getFull_(IdType testId, Role role, Transaction& txn) {
+        auto j = getById(testId, txn).toJson();
+        j["questions"] = QuestionTable::getByTestId(testId, role, txn);
+
+        return j;
+    }
+
+
+    DEF_HANDLER(Test::getQuestions) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        return QuestionTable::getByTestId(
+            params.get<IdType>("test_id"),
+            Roles::teacher,
+            txn
+        ).dump(); 
+    }
+
+
+    DEF_HANDLER(Test::getFull) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        return getFull_(
+            params.get<IdType>("test_id"),
+            Roles::teacher,
+            txn
+        )
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::getGroups) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        getById(testId, txn);
+
+        return toJsonList<Group>(
+            txn.exec_params(
+                "SELECT * FROM test.get_groups($1)",
+                testId
+            )
+        )
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::getStudents) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto groupId = Queries(request).getOr("group_id", "0");
+        getById(testId, txn);
+
+        return toJsonList<User>(
+            txn.exec_params(
+                "SELECT * FROM test.get_students($1, $2)",
+                testId,
+                groupId
+            )
+        )
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::getStudentsResults) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto groupId = Queries(request).getOr("group_id", "0");
+        getById(testId, txn);
+
+        return toJsonList<Result>(
+            txn.exec_params(
+                "SELECT * FROM test.get_students_results($1, $2)",
+                testId,
+                groupId
+            )
+        )
+        .dump();
+    }
+
+    
+    DEF_HANDLER(Test::getOneStudentResult) {
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+
+        User::authentication(request, txn).authorize({
+            Roles::teacher,
+            User::IMyself{
+                studentId,
+                Roles::student
+            }
+        });
+        
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        return Result(
+            txn.exec_params(
+                "SELECT * FROM test.get_one_student_result($1, $2);",
+                testId,
+                studentId
+            )
+        )
+        .toJson();
+    }
+
+
+    DEF_HANDLER(Test::getStudentAttempts) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+        
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        return toJsonList<Attempt>(
+            txn.exec_params(
+                "SELECT * FROM test.get_student_attempts($1, $2);",
+                testId,
+                studentId
+            )
+        )
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::getStudentOneAttempt) {
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+        auto attemptNumber = params.get<IdType>("attempt_number");
+
+        User::authentication(request, txn).authorize({
+            Roles::teacher,
+            User::IMyself{
+                studentId,
+                Roles::student
+            }
+        });
+
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        return Attempt(
+            txn.exec_params(
+                "SELECT * FROM test.get_student_attempt($1, $2, $3);",
+                testId,
+                studentId,
+                attemptNumber
+            )
+        )
+        .toJson();
+    }
+
+
+    DEF_HANDLER(Test::getStudentOneAnswers) {
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+        auto attemptNumber = params.get<IdType>("attempt_number");
+
+        User::authentication(request, txn).authorize({
+            Roles::teacher,
+            User::IMyself{
+                studentId,
+                Roles::student
+            }
+        });
+
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        return toJsonList<Result>(
+            txn.exec_params(
+                "SELECT * FROM test.get_student_answers($1, $2, $3);",
+                testId,
+                studentId,
+                attemptNumber
+            )
+        );
+    }
+
+
+    DEF_HANDLER(Test::getStudentOneResults) {
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+        auto attemptNumber = params.get<IdType>("attempt_number");
+
+        User::authentication(request, txn).authorize({
+            Roles::teacher,
+            User::IMyself{
+                studentId,
+                Roles::student
+            }
+        });
+
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        return toJsonList<Result>(
+            txn.exec_params(
+                "SELECT * FROM test.get_student_results($1, $2, $3);",
+                testId,
+                studentId,
+                attemptNumber
+            )
+        );
+    }
+
+
+    DEF_HANDLER(Test::addIgnoredGroup) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto groupId = params.get<IdType>("group_id");
+
+        Test::getById(testId, txn);
+        Group::getById(groupId, txn);
+
+        txn.exec_params(
+            "CALL test.add_ignored_group($1, $2);",
+            testId,
+            groupId
+        );
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::addIgnoredStudent) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        txn.exec_params(
+            "CALL test.add_ignored_student($1, $2);",
+            testId,
+            studentId
+        );
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::deleteIgnoredGroup) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto groupId = params.get<IdType>("group_id");
+
+        Test::getById(testId, txn);
+        Group::getById(groupId, txn);
+
+        txn.exec_params(
+            "CALL test.delete_ignored_group($1, $2);",
+            testId,
+            groupId
+        );
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::deleteIgnoredStudent) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto studentId = params.get<IdType>("student_id");
+
+        Test::getById(testId, txn);
+        User::getById(studentId, txn);
+
+        txn.exec_params(
+            "CALL test.delete_ignored_student($1, $2);",
+            testId,
+            studentId
+        );
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::delete_) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        getById(testId, txn);
+
+        Queries queries(request);
+        
+        if (queries.getOr("cascade", "n") == "y") {
+            txn.exec_params("CALL test.delete_dependencies($1);", testId);
+        }
+
+        auto deleteTest = Execution(
+            txn,
+            "CALL test.delete($1);"
+        ).addException(
+            23503,
+            BadRequest("невозможно удалить тест, который пытались решить")
+        );
+
+        deleteTest(testId);
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::deleteQuestion) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto questionId = params.get<IdType>("question_id");
+        
+        Test::getById(testId, txn);
+        Question::getById(questionId, txn);
+
+        txn.exec_params(
+            "CALL test.delete_question($1, $2);",
+            testId,
+            questionId
+        );
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::addQuestion) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        Test::getById(testId, txn);
+
+        QuestionTable question(json::parse(request.body()));
+        
+        return json{
+            {"question_id", question.post(testId, txn)}
+        }
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::post) {
+        auto teacher = User::authentication(request, txn);
+        teacher.authorize(Roles::teacher);
+
+        auto j = json::parse(request.body());
+        auto subjectId = get<IdType>(j, "subject_id");
+
+        Group::getById(subjectId, txn);
+        Test test(j);
+
+        auto res = txn.exec_params(
+            "SELECT * FROM test.post("
+                "$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12"
+            ");",
+            teacher.id,
+            subjectId,
+            test.name,
+            test.description,
+            test.attempts_limit,
+            test.final_attempt_is,
+            test.show_previous_answers,
+            test.show_results_details,
+            test.only_for_my_groups,
+            test.time_limit,
+            test.available_from,
+            test.available_until
+        );
+
+        auto id = get<IdType>(res, "id");
+
+        for (auto& jq : get<json>(j, "questions")) {
+            QuestionTable(jq).post(id, txn);
+        }
+        
+        return json{
+            {"test_id", id}
+        }
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::addAttempt) {
+        auto student = User::authentication(request, txn);
+        student.authorize(Roles::student);
+
+        auto testId = params.get<IdType>("test_id");
+        auto test = Test::getById(testId, txn);
+        test.checkTimePeriod();
+
+        auto newAttempt = Execution(
+            txn,
+            "SELECT * FROM test.new_attempt($1, $2, $3);"
+        ).addException(
+            12345,
+            Conflict("закончились попытки")
+        );
+
+        auto id = get<IdType>(
+            newAttempt(
+                student.id,
+                testId,
+                strTime(system_clock::now())
+            ),
+            "id"
+        );
+        
+        return json{
+            {"attempt_id", id},
+            {"test", getFull_(testId, Roles::student, txn)}
+        }
+        .dump();
+    }
+
+
+    DEF_HANDLER(Test::addAnswers) {
+        auto student = User::authentication(request, txn);
+        student.authorize(Roles::student);
+
+        auto j = json::parse(request.body());
+        auto answers = get<json>(j, "answers");
+
+        auto test = Test::getById(
+            params.get<IdType>("test_id"),
+            txn
+        );
+        auto attempt = Attempt::getById(
+            get<IdType>(j, "attempt_id"),
+            txn
+        );
+
+        attempt.checkOwner(student);
+        test.checkDuration(attempt);
+        test.checkAttemptCnt(answers.size());
+
+        for (auto& ja : answers) {           
+            toAnswer(Answer{ja}, attempt.id, txn);
+        }
+
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::putTest) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        Test test(json::parse(request.body()));
+
+        auto res = txn.exec_params(
+            "SELECT * FROM test.put("
+                "$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11"
+            ");",
+            test.id,
+            test.name,
+            test.description,
+            test.attempts_limit,
+            test.final_attempt_is,
+            test.show_previous_answers,
+            test.show_results_details,
+            test.only_for_my_groups,
+            test.time_limit,
+            test.available_from,
+            test.available_until
+        );
+
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::putQuestion) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto questionId = params.get<IdType>("question_id");
+
+        Test::getById(testId, txn);
+        Question::getById(questionId, txn);
+
+        QuestionTable question(json::parse(request.body()));
+
+        txn.exec_params(
+            "SELECT * FROM test.put_question($1, $2, $3, $4, $5);",
+            questionId,
+            question.question_text,
+            question.specification.dump(),
+            question.right_answer.dump(),
+            question.max_points
+        );
+
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::changeTestForMyGroup) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        Test::getById(testId, txn);
+
+        txn.exec_params(
+            "CALL test.patch_for_all($1, $2);",
+            testId,
+            get<bool>(
+                json::parse(request.body()),
+                "only_for_my_groups"
+            )
+        );
+
+        return "";
+    }
+
+
+    DEF_HANDLER(Test::changeQuestionPoints) {
+        User::authentication(request, txn).authorize(
+            Roles::teacher
+        );
+
+        auto testId = params.get<IdType>("test_id");
+        auto questionId = params.get<IdType>("question_id");
+
+        Test::getById(testId, txn);
+        Question::getById(questionId, txn);
+
+        txn.exec_params(
+            "CALL test.patch_question_points($1, $2);",
+            questionId,
+            get<double>(
+                json::parse(request.body()),
+                "max_points"
+            )
+        );
+
+        return "";
+    }
+
+
+    Result MultipleChoice::checkAnswer(Answer const& answer) const {
+        auto userLabels = answer.answer.get<vector<int>>();
+        auto rightLabels = right_answer.get<vector<int>>();
+
+        Result res;
+        long rightsCnt = 0;
+
+        for (auto label : userLabels) {
+            auto right = has(rightLabels, label);
+
+            if (right) {
+                ++rightsCnt;
+            }
+
+            res.details.push_back({label, right});
+        }
+
+        if (get<bool>(specification, "minus_for_incorrect")) {
+            auto incorrect = rightLabels.size() - rightsCnt;
+            rightsCnt -= incorrect;
+        }
+
+        res.answer_id = answer.id;
+        res.percentage += rightsCnt * max_points / rightLabels.size();
+        res.points = max_points * res.percentage;
+
+        return res;
+    }
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+    Result::Result(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(answer_id)
+        , GET(percentage)
+        , GET(points)
+        , details(
+            json::parse(getOr(ref, "details", ""s))
+        )
+    {}
+    
+    #undef GET
+    
+
+    Result::Result(pqxx::result const& res)
+        : Result(getRow(res))
+    {}
+        
+
+    #define GET(field) field(get<decltype(field)>(j, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    Result::Result(nlohmann::json const& j)
+        : GET(answer_id)
+        , GET(percentage)
+        , GET(points)
+        , GET(details)
+    {}
+
+    #undef GET_OR
+    #undef GET
+
+
+    #define SET(field) {#field, field}
+    
+    json Result::toJson() const {
+        return {
+            SET(id),
+            SET(answer_id),
+            SET(percentage),
+            SET(points),
+            SET(details)
+        };
+    }
+
+    #undef GET
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    Answer::Answer(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(question_id)
+        , GET(attempt_id)
+        , answer(
+            json::parse(get(ref, "answer"))
+        )
+    {}
+    
+    #undef GET_OR
+    #undef GET
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    Answer::Answer(nlohmann::json const& ref)
+        : GET(question_id)
+        , GET(answer)
+    {}
+    
+    #undef GET_OR
+    #undef GET
+    
+
+    Answer::Answer(pqxx::result const& res)
+        : Answer(getRow(res))
+    {}
+        
+
+    #define SET(field) {#field, field}
+
+    json Answer::toJson() const {
+        return {
+            SET(id),
+            SET(question_id),
+            SET(attempt_id),
+            SET(answer)
+        };
+    }
+
+    #undef SET
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+    Attempt::Attempt(pqxx::result::reference const& ref)
+        : GET(number)
+        , GET(points)
+        , GET(start)
+        , GET(finish)
+    {}
+    
+    #undef GET
+    
+
+    Attempt::Attempt(pqxx::result const& res)
+        : Attempt(getRow(res))
+    {}
+        
+
+    #define SET(field) {#field, field}
+
+    json Attempt::toJson() const {
+        return {
+            SET(points),
+            SET(number),
+            SET(start),
+            SET(finish)
+        };
+    }
+
+    #undef SET
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+    QuestionTable::QuestionTable(pqxx::result::reference const& ref)
+        : GET(id)
+        , GET(type_id)
+        , GET(test_id)
+        , GET(number)
+        , GET(max_points)
+        , GET(question_text)
+        , specification(
+            json::parse(get(ref, "specification"))
+        )
+        , right_answer(
+            json::parse(getOr(ref, "right_answer", ""s))
+        )
+    {}
+    
+    #undef GET
+    
+
+    QuestionTable::QuestionTable(pqxx::result const& res)
+        : QuestionTable(getRow(res))
+    {}
+        
+
+    #define GET(field) field(get<decltype(field)>(j, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    QuestionTable::QuestionTable(nlohmann::json const& j)
+        : GET(max_points)
+        , GET(question_text)
+        , GET(right_answer)
+        , GET(specification)
+    {}
+
+    #undef GET_OR
+    #undef GET
+
+
+    #define SET(field) {#field, field}
+
+    json QuestionTable::toJson() const {
+        return {
+            SET(id),
+            SET(type_id),
+            SET(test_id),
+            SET(number),
+            SET(max_points),
+            SET(question_text),
+            SET(specification),
+            SET(right_answer)
+        };
+    }
+
+    #undef SET
+
+    json QuestionTable::getByTestId(IdType testId, Role role, Transaction& txn) {
+        auto res = [&]{
+            if (role == Roles::admin) {
+                return txn.exec_params(
+                    "SELECT * FROM test.get_questions_full($1);",
+                    testId
+                );
+            } else {
+                return txn.exec_params(
+                    "SELECT * FROM test.get_questions($1);",
+                    testId
+                );
+            }
+        }();
+
+        return toJsonList<QuestionTable>(res);
+    }
+
+
+    IdType QuestionTable::post(IdType testId, Transaction& txn) const {
+        auto add = Execution(
+            txn,
+            "SELECT * FROM test.post_question($1, $2, $3, $4, $5, $6);"
+        ).addException(
+            10000, //неверный тип ид,
+            NotFound("question_type with id = %d"_fmt % type_id)
+        );
+
+        auto res = add(
+            type_id,
+            testId,
+            question_text,
+            specification.dump(),
+            right_answer.dump(),
+            max_points
+        );
+        
+        return get<IdType>(res.front(), "id");
     }
 }
 
@@ -2684,9 +4124,9 @@ int main(int argc, char* argv[]) {
     ifstream config("config.json");
     AppLogic::Logic::start(AppLogic::Config::read(config));
 
-    cout << AppLogic::Role::admin.id() << " "
-         << AppLogic::Role::student.id() << " "
-         << AppLogic::Role::teacher.id() << " ";
+    cout << AppLogic::Roles::admin.id() << " "
+         << AppLogic::Roles::student.id() << " "
+         << AppLogic::Roles::teacher.id() << " ";
     
     // cout << ("%x"_fmt % hash<string>{}("1234"s + "1234"s)).str() << endl;
     
