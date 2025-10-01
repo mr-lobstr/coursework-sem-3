@@ -44,7 +44,7 @@ using boost::urls::url;
 
 namespace AppLogic
 {
-    using IdType = int;
+    using Id = int;
 
 
 
@@ -255,7 +255,7 @@ template <class T = std::string>
 auto get(pqxx::result::reference const& row, std::string const& name) {
     try {
         return row.at(name).as<T>();
-    } catch (std::out_of_range) {
+    } catch (pqxx::undefined_column) {
         throw std::out_of_range(
             ("столбец '%s' не найден"_fmt % name).str()
         );
@@ -266,9 +266,9 @@ template <class T = std::string>
 auto getOr(pqxx::result::reference const& row, std::string const& name, T const& other) {
     try {
         return row.at(name).as<T>();
-    } catch (std::out_of_range) {
+    } catch (pqxx::argument_error) {
         return other;
-    } catch (pqxx::unexpected_null) {
+    } catch (pqxx::conversion_error) {
         return other;
     }
 }
@@ -463,12 +463,12 @@ auto get(pqxx::result const& res, std::string const& name) {
             elemsInit(tableName, txn);
         }
 
-        IdType id() const {
+        Id id() const {
             return getElem().id;
         }
 
         static
-        Self_ fromId(IdType id) {
+        Self_ fromId(Id id) {
             auto it = find_if(
                 registry().begin(),
                 registry().end(),
@@ -531,12 +531,12 @@ auto get(pqxx::result const& res, std::string const& name) {
     namespace Roles
     {
         struct Table {
-            IdType id = 0;
+            Id id = 0;
             std::string name{};
 
         public:
             Table(pqxx::result::reference const& ref)
-                : id(get<IdType>(ref, "id"))
+                : id(get<Id>(ref, "id"))
                 , name(get(ref, "name"))
             {}
         };
@@ -564,12 +564,12 @@ auto get(pqxx::result const& res, std::string const& name) {
     namespace QuestionTypes
     {
         struct Table {
-            IdType id = 0;
+            Id id = 0;
             std::string name{};
 
         public:
             Table(pqxx::result::reference const& ref)
-                : id(get<IdType>(ref, "id"))
+                : id(get<Id>(ref, "id"))
                 , name(get(ref, "name"))
             {}
         };
@@ -878,6 +878,8 @@ auto get(pqxx::result const& res, std::string const& name) {
                 throw e;
             } catch (exception const& e) {
                 cerr << e.what() << endl;
+        cout << typeid(e).name() << endl;
+
                 throw InternalServerError("");
             }
         }
@@ -1024,7 +1026,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
     template <typename Object>
-    Object getById(IdType id, Transaction& txn, std::string const& space, std::string const& resource_ = "") {
+    Object getById(Id id, Transaction& txn, std::string const& space, std::string const& resource_ = "") {
         auto res = txn.exec_params(
             (
                 "SELECT * FROM %s.get_by_id($1);"_fmt % space
@@ -1046,8 +1048,8 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     class User {
     public:
-        IdType id = 0;
-        IdType role_id = 0;
+        Id id = 0;
+        Id role_id = 0;
 
         std::string surname{};
         std::string name{};
@@ -1069,7 +1071,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     public:
         struct IMyself {
-            IdType id = 0;
+            Id id = 0;
             Role role = Roles::none;
         };
 
@@ -1082,7 +1084,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     public:
         static
-        User getById(IdType id_, Transaction& txn) {
+        User getById(Id id_, Transaction& txn) {
             return AppLogic::getById<User>(id_, txn, "user_", "user");
         }
     
@@ -1106,8 +1108,8 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string changeFullname(Parameters const&, Request const&, Transaction&);
     
     public:
-        class Teacher;
-        friend Teacher;
+        class Teacher; friend Teacher;
+        class Student; friend Student;
     };
 
 
@@ -1119,8 +1121,14 @@ auto get(pqxx::result const& res, std::string const& name) {
     };
 
 
+    class User::Student {
+    public:
+        static std::string getTestsResults(Parameters const&, Request const&, Transaction&);
+    };
+
+
     class Faculty {
-        IdType id = 0;
+        Id id = 0;
         std::string name{};
 
     public:
@@ -1131,7 +1139,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     public:
         static
-        Faculty getById(IdType id_, Transaction& txn) {
+        Faculty getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Faculty>(id_, txn, "faculty");
         }
 
@@ -1146,8 +1154,8 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     class Group {
-        IdType id = 0;
-        IdType faculty_id = 0;
+        Id id = 0;
+        Id faculty_id = 0;
         std::string name{};
 
     public:
@@ -1158,7 +1166,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     public:
         static
-        Group getById(IdType id_, Transaction& txn) {
+        Group getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Group>(id_, txn, "group_", "group");
         }
 
@@ -1181,7 +1189,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     class Subject {
-        IdType id = 0;
+        Id id = 0;
         std::string name{};
         std::string description{};
 
@@ -1193,7 +1201,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     public:
         static
-        Subject getById(IdType id_, Transaction& txn) {
+        Subject getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Subject>(id_, txn, "subject");
         }
     
@@ -1211,10 +1219,10 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     class GTS {
-        IdType id = 0;
-        IdType group_id = 0;
-        IdType teacher_id = 0;
-        IdType subject_id = 0;
+        Id id = 0;
+        Id group_id = 0;
+        Id teacher_id = 0;
+        Id subject_id = 0;
 
     private:
         using Self = GTS;
@@ -1228,7 +1236,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     public:
         static
-        Self getById(IdType id_, Transaction& txn) {
+        Self getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Self>(
                 id_,
                 txn,
@@ -1248,8 +1256,8 @@ auto get(pqxx::result const& res, std::string const& name) {
     class Answer;
 
     struct Test {
-        IdType id = 0;
-        IdType teacher_subject_id = 0;
+        Id id = 0;
+        Id teacher_subject_id = 0;
 
         std::string name{};
         std::string description{};
@@ -1277,15 +1285,19 @@ auto get(pqxx::result const& res, std::string const& name) {
         nlohmann::json toJson() const;
         
         void checkTimePeriod() const;
-        void checkDuration(Attempt const& attempt) const;
-        void checkAttemptCnt(int) const;
+        void checkDuration(Attempt const& attempt, Timestamp const&) const;
+        void chechAnswersCnt(int) const;
+        void attemptFinish(Id, Timestamp const&, Transaction&) const;
     
     public:
         static
-        void toAnswer(Answer, IdType, Transaction&);
+        void toAnswer(Answer, Id, Transaction&);
 
         static
-        Test getById(IdType id_, Transaction& txn) {
+        nlohmann::json filterResults(Id, Id, User const&, Request const&, Transaction&);
+
+        static
+        Test getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Test>(
                 id_,
                 txn,
@@ -1294,7 +1306,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
     
         static
-        nlohmann::json getFull_(IdType testId, Role, Transaction&);
+        nlohmann::json getFull_(Id testId, Role, Transaction&);
 
     public:
         static std::string getSome(Parameters const&, Request const&, Transaction&);
@@ -1303,8 +1315,8 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string getQuestions(Parameters const&, Request const&, Transaction&);
         static std::string getGroups(Parameters const&, Request const&, Transaction&);
         static std::string getStudents(Parameters const&, Request const&, Transaction&);
-        static std::string getStudentsResults(Parameters const&, Request const&, Transaction&);
-        static std::string getOneStudentResult(Parameters const&, Request const&, Transaction&);
+        static std::string getResults(Parameters const&, Request const&, Transaction&);
+        static std::string getStudentResult(Parameters const&, Request const&, Transaction&);
         static std::string getStudentAttempts(Parameters const&, Request const&, Transaction&);
         static std::string getStudentOneAttempt(Parameters const&, Request const&, Transaction&);
         static std::string getStudentOneAnswers(Parameters const&, Request const&, Transaction&);
@@ -1329,9 +1341,27 @@ auto get(pqxx::result const& res, std::string const& name) {
         static std::string changeQuestionPoints(Parameters const&, Request const&, Transaction&);
     };
 
-    struct Result {
-        IdType id = 0;
-        IdType answer_id = 0;
+    struct TestResult {
+        Id test_id = 0;
+        Id student_id = 0;
+        Id attempt_id = 0;
+
+        double percentage = 0;
+        double points = 0;
+
+    public:
+        TestResult() = default;
+        explicit TestResult(pqxx::result::reference const&);
+        explicit TestResult(pqxx::result const&);
+        explicit TestResult(nlohmann::json const&);
+
+        nlohmann::json toJson() const;
+    };
+
+
+    struct AnswerResult {
+        Id id = 0;
+        Id answer_id = 0;
 
         double percentage = 0;
         double points = 0;
@@ -1339,19 +1369,19 @@ auto get(pqxx::result const& res, std::string const& name) {
         nlohmann::json details{};
     
     public:
-        Result() = default;
-        explicit Result(pqxx::result::reference const&);
-        explicit Result(pqxx::result const&);
-        explicit Result(nlohmann::json const&);
+        AnswerResult() = default;
+        explicit AnswerResult(pqxx::result::reference const&);
+        explicit AnswerResult(pqxx::result const&);
+        explicit AnswerResult(nlohmann::json const&);
 
         nlohmann::json toJson() const;
     };
 
 
     struct QuestionTable {
-        IdType id = 0;
-        IdType type_id = 0;
-        IdType test_id = 0;
+        Id id = 0;
+        Id type_id = 0;
+        Id test_id = 0;
 
         int number = 0;
         double max_points = 0;
@@ -1368,21 +1398,21 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         nlohmann::json toJson() const;
 
-        IdType post(IdType testId, Transaction& txn) const;
+        Id post(Id testId, Transaction& txn) const;
     
     public:
         static
-        QuestionTable getById(IdType id_, Transaction& txn) {
+        QuestionTable getById(Id id_, Transaction& txn) {
             return AppLogic::getById<QuestionTable>(
                 id_,
                 txn,
-                "questions"
+                "question"
             );
         
         }
 
         static
-        nlohmann::json getByTestId(IdType, Role, Transaction&);
+        nlohmann::json getByTestId(Id, Role, Transaction&);
     };
 
 
@@ -1406,7 +1436,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
 
     public:
-        virtual Result checkAnswer(Answer const&) const = 0;
+        virtual AnswerResult checkAnswer(Answer const&) const = 0;
     };
 
 
@@ -1421,7 +1451,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             )
         {}
 
-        Result checkAnswer(Answer const&) const override;
+        AnswerResult checkAnswer(Answer const&) const override;
     };
 
 
@@ -1447,13 +1477,13 @@ auto get(pqxx::result const& res, std::string const& name) {
             return static_cast<QuestionTable const&> (*ptr_);
         }
 
-        Result checkAnswer(Answer const& answer) const {
+        AnswerResult checkAnswer(Answer const& answer) const {
             return ptr_->checkAnswer(answer);
         }
 
     public:
         static
-        Question getById(IdType id, Transaction& txn) {
+        Question getById(Id id, Transaction& txn) {
             return Question(
                 QuestionTable::getById(id, txn)
             );
@@ -1474,9 +1504,9 @@ auto get(pqxx::result const& res, std::string const& name) {
         
 
     struct Answer {
-        IdType id = 0;
-        IdType question_id = 0;
-        IdType attempt_id = 0;
+        Id id = 0;
+        Id question_id = 0;
+        Id attempt_id = 0;
 
         nlohmann::json answer{};
     
@@ -1489,16 +1519,16 @@ auto get(pqxx::result const& res, std::string const& name) {
     
     public:
         static
-        Answer getById(IdType id_, Transaction& txn) {
+        Answer getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Answer>(id_, txn, "answer");
         }
     };
 
 
     struct Attempt {
-        IdType id = 0;
-        IdType student_id = 0;
-        IdType test_id = 0;
+        Id id = 0;
+        Id student_id = 0;
+        Id test_id = 0;
 
         int number = 0;
         double points = 0;
@@ -1523,9 +1553,14 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     public:
         static
-        Attempt getById(IdType id_, Transaction& txn) {
+        Attempt getById(Id id_, Transaction& txn) {
             return AppLogic::getById<Attempt>(id_, txn, "attempt");
         }
+
+    public:
+        static std::string getOne(Parameters const&, Request const&, Transaction&);
+        static std::string getAnswers(Parameters const&, Request const&, Transaction&);
+        static std::string getResults(Parameters const&, Request const&, Transaction&);
     };
 
 // -----------------------------------------------------------------------------
@@ -1776,7 +1811,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             NotFound("role with id = %d"_fmt % user.role_id)
         );
 
-        auto id = get<IdType>(
+        auto id = get<Id>(
             postUser(
                 user.role_id,
                 user.surname,
@@ -1799,7 +1834,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
             
-        auto userId = params.get<IdType>("user_id");
+        auto userId = params.get<Id>("user_id");
         auto j = json::parse(request.body());
 
         auto patchFullname = Execution(
@@ -1839,11 +1874,11 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto userId = params.get<IdType>("user_id");
+        auto userId = params.get<Id>("user_id");
         auto user = getById(userId, txn);
 
         auto newRoleId = Role::fromId(
-            get<IdType>(
+            get<Id>(
                 json::parse(request.body()),
                 "new_role_id"
             )
@@ -1864,7 +1899,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         Queries queries(request);
-        auto userId = params.get<IdType>("user_id");
+        auto userId = params.get<Id>("user_id");
         auto user = getById(userId, txn);
 
         if (queries.getOr("cascade", "n") == "y") {
@@ -1947,7 +1982,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Conflict("факультет с name = '%s' уже существует"_fmt % name)
         );
 
-        auto id = get<IdType>(postFaculty(name), "id");
+        auto id = get<Id>(postFaculty(name), "id");
         return json{{"id", id}}.dump();
     }
 
@@ -1957,7 +1992,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto facultyId = params.get<IdType>("faculty_id");
+        auto facultyId = params.get<Id>("faculty_id");
         auto name = get(
             json::parse(request.body()),
             "new_faculty_name"
@@ -1981,7 +2016,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto facultyId = params.get<IdType>("faculty_id");
+        auto facultyId = params.get<Id>("faculty_id");
         getById(facultyId, txn);
         
         Queries queries(request);
@@ -2070,7 +2105,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         return getById(
-            params.get<IdType>("group_id"),
+            params.get<Id>("group_id"),
             txn
         )
         .toJson().dump();
@@ -2084,7 +2119,7 @@ auto get(pqxx::result const& res, std::string const& name) {
     
         auto j = json::parse(request.body());
         auto name = get(j, "group_name");
-        auto facultyId = get<IdType>(j, "faculty_id");
+        auto facultyId = get<Id>(j, "faculty_id");
 
         auto postGroup = Execution(
             txn,
@@ -2097,7 +2132,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             NotFound("faculty with id = %d"_fmt % facultyId)
         );
 
-        auto id = get<IdType>(
+        auto id = get<Id>(
             postGroup(facultyId, name),
             "id"
         );
@@ -2135,7 +2170,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
+        auto groupId = params.get<Id>("group_id");
         getById(groupId, txn);
 
         Queries queries(request);
@@ -2162,7 +2197,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
+        auto groupId = params.get<Id>("group_id");
         getById(groupId, txn);
 
         return toJsonList<User>(
@@ -2180,8 +2215,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
-        auto studentId = params.get<IdType>("student_id");
+        auto groupId = params.get<Id>("group_id");
+        auto studentId = params.get<Id>("student_id");
         auto user = User::getById(studentId, txn);
 
         if (user.role() != Roles::student) {
@@ -2209,8 +2244,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
-        auto studentId = params.get<IdType>("student_id");
+        auto groupId = params.get<Id>("group_id");
+        auto studentId = params.get<Id>("student_id");
         
         User::getById(studentId, txn);
         Group::getById(groupId, txn);
@@ -2228,11 +2263,11 @@ auto get(pqxx::result const& res, std::string const& name) {
     DEF_HANDLER(Group::newGroupForStudent) {
         Group::deleteStudent(params, request, txn);
 
-        auto newGroupId = get<IdType>(
+        auto newGroupId = get<Id>(
             json::parse(request.body()),
             "new_group_id"
         );
-        auto studentId = params.get<IdType>("student_id");
+        auto studentId = params.get<Id>("student_id");
 
         auto changeGroup = Execution(
             txn,
@@ -2252,7 +2287,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
+        auto groupId = params.get<Id>("group_id");
         getById(groupId, txn);
 
         return toJsonList<Subject>(
@@ -2270,8 +2305,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
-        auto subjectId = params.get<IdType>("subject_id");
+        auto groupId = params.get<Id>("group_id");
+        auto subjectId = params.get<Id>("subject_id");
         getById(groupId, txn);
 
         auto addSubject = Execution(
@@ -2295,8 +2330,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto groupId = params.get<IdType>("group_id");
-        auto subjectId = params.get<IdType>("subject_id");
+        auto groupId = params.get<Id>("group_id");
+        auto subjectId = params.get<Id>("subject_id");
         
         Group::getById(groupId, txn);
         Subject::getById(subjectId, txn);
@@ -2356,7 +2391,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         return getById(
-            params.get<IdType>("subject_id"),
+            params.get<Id>("subject_id"),
             txn
         )
         .toJson().dump();
@@ -2380,7 +2415,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Conflict("subject with name = '%s' уже существует"_fmt % name)
         );
 
-        auto id = get<IdType>(
+        auto id = get<Id>(
             postSubject(name, description),
             "id"
         );
@@ -2397,7 +2432,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             json::parse(request.body()),
             "new_subject_name"
         );
-        auto subjectId = params.get<IdType>("subject_id");
+        auto subjectId = params.get<Id>("subject_id");
 
         auto patchName_ = Execution(
             txn,
@@ -2421,7 +2456,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             json::parse(request.body()),
             "new_subject_description"
         );
-        auto subjectId = params.get<IdType>("subject_id");
+        auto subjectId = params.get<Id>("subject_id");
 
         auto patchDesc = Execution(
             txn,
@@ -2441,7 +2476,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto subjectid = params.get<IdType>("subject_id");
+        auto subjectid = params.get<Id>("subject_id");
         getById(subjectid, txn);
 
         Queries queries(request);
@@ -2468,7 +2503,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto subjectId = params.get<IdType>("subject_id");
+        auto subjectId = params.get<Id>("subject_id");
         getById(subjectId, txn);
 
         return toJsonList<Group>(
@@ -2486,7 +2521,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::admin
         );
 
-        auto subjectId = params.get<IdType>("subject_id");
+        auto subjectId = params.get<Id>("subject_id");
         getById(subjectId, txn);
 
         return toJsonList<Subject>(
@@ -2505,7 +2540,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         auto teacher = getById(
-            params.get<IdType>("teacher_id"),
+            params.get<Id>("teacher_id"),
             txn
         );
 
@@ -2529,10 +2564,10 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         auto teacher = getById(
-            params.get<IdType>("teacher_id"),
+            params.get<Id>("teacher_id"),
             txn
         );
-        auto subjectId = params.get<IdType>("subject_id");
+        auto subjectId = params.get<Id>("subject_id");
 
         if (teacher.role() != Roles::teacher) {
             throw BadRequest("user with id = %d is not a teacher"_fmt % teacher.id);
@@ -2557,10 +2592,10 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         auto teacher = getById(
-            params.get<IdType>("teacher_id"),
+            params.get<Id>("teacher_id"),
             txn
         );
-        auto subjectId = params.get<IdType>("subject_id");
+        auto subjectId = params.get<Id>("subject_id");
         
         Subject::getById(subjectId, txn);
 
@@ -2574,7 +2609,26 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    
+    DEF_HANDLER(User::Student::getTestsResults) {
+        auto studentId = params.get<Id>("student_id");
+
+        auto user = User::authentication(request, txn);
+        user.authorize({
+            Roles::teacher,
+            User::IMyself{
+                studentId,
+                Roles::student
+            }
+        });
+
+        return Test::filterResults(
+            0,
+            studentId,
+            user,
+            request,
+            txn
+        ).dump();
+    }
 
 
     #define GET(field) field(get<decltype(field)>(ref, #field))
@@ -2660,7 +2714,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             )
         );
 
-        auto id = get<IdType>(
+        auto id = get<Id>(
             post(
                 gts.group_id,
                 gts.teacher_id,
@@ -2678,7 +2732,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         auto gts = getById(
-            params.get<IdType>("gts_id"),
+            params.get<Id>("gts_id"),
             txn
         );
 
@@ -2742,7 +2796,8 @@ auto get(pqxx::result const& res, std::string const& name) {
     Test::Test(nlohmann::json const& j)
         : GET(name)
         , GET(description)
-        , GET(questions_count)
+        , GET_OR(questions_count, 0)
+        , GET_OR(max_points, 0)
         , GET(attempts_limit)
         , GET(final_attempt_is)
         , GET(show_previous_answers)
@@ -2790,9 +2845,8 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    void Test::checkDuration(Attempt const& attempt) const {
+    void Test::checkDuration(Attempt const& attempt, Timestamp const& now) const {
         auto start = parseTimestamp(attempt.start);
-        auto now = system_clock::now();
         auto timeDiff = duration_cast<minutes>(now - start).count();
 
         if (timeDiff > time_limit + 2) {
@@ -2808,35 +2862,72 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    void Test::checkAttemptCnt(int number) const {
-        if (number != questions_count) {
+    void Test::chechAnswersCnt(int count) const {
+        if (count != questions_count) {
             throw BadRequest("неверное количество ответовююююю");
         }
     }
 
 
-    void Test::toAnswer(Answer answer, IdType attemptId, Transaction& txn) {
+    void Test::attemptFinish(Id attemptId, Timestamp const& now, Transaction& txn) const {
+        txn.exec_params(
+            "CALL attempt.finish($1, $2);",
+            attemptId,
+            strTime(now)
+        );
+    }
+
+
+    void Test::toAnswer(Answer answer, Id attemptId, Transaction& txn) {
         auto question = Question::getById(
             answer.question_id,
             txn
         );
 
-        auto res = txn.exec_params(
-            "SELECT * FROM test.post_answer($1, $2, $3);",
+        auto postAnswer = Execution(
+            txn,
+            "SELECT * FROM test.post_answer($1, $2, $3);"
+        ).addException(
+            50000,
+            Conflict("попытка (id=%d) уже была завершена"_fmt % attemptId)
+        );
+
+        auto res = postAnswer(
             question.getImpl().id,
             attemptId,
             answer.answer.dump()
         );
 
-        answer.id = get<IdType>(res, "id");
+        answer.id = get<Id>(res, "id");
         auto result = question.checkAnswer(answer);
 
         txn.exec_params(
-            "SELECT * FROM test.post_result($1, $2, $3, $4);",
+            "SELECT * FROM test.post_answer_result($1, $2, $3, $4);",
             result.answer_id,
             result.percentage,
             result.points,
             result.details.dump()
+        );
+    }
+
+
+    json Test::filterResults(Id testId, Id studentId, User const& user, Request const& request, Transaction& txn) {
+        Queries queries(request);
+
+        auto groupId = stoi(queries.getOr("group_id", "0"));
+        auto teacherId = stoi(queries.getOr("teacher_id", "0"));
+        auto subjectId = stoi(queries.getOr("subject_id", "0"));
+
+        
+        return toJsonList<TestResult>(
+            txn.exec_params(
+                "SELECT * FROM test.filter_results($1, $2, $3, $4, $5);",
+                testId,
+                studentId,
+                groupId,
+                (user.role() == Roles::teacher ? user.id : teacherId),
+                subjectId
+            )
         );
     }
 
@@ -2846,13 +2937,16 @@ auto get(pqxx::result const& res, std::string const& name) {
         teacher.authorize(Roles::teacher);
 
         Queries queries(request);
+        auto j = json::parse(request.body());
 
         return toJsonList<Test>(
             txn.exec_params(
-                "SELECT * FROM test.get_some($1, $2, $3);",
+                "SELECT * FROM test.get_some($1, $2, $3, $4, $5);",
                 stoi(queries.getOr("group_id", "0")),
                 teacher.id,
-                stoi(queries.getOr("subject_id", "0"))
+                stoi(queries.getOr("subject_id", "0")),
+                getOr(j, "start_range", "[,]"s),
+                getOr(j, "finish_range", "[,]"s)
             )
         ).dump();
     }
@@ -2864,14 +2958,14 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         return getById(
-            params.get<IdType>("test_id"),
+            params.get<Id>("test_id"),
             txn
         )
         .toJson().dump();
     }
 
     
-    json Test::getFull_(IdType testId, Role role, Transaction& txn) {
+    json Test::getFull_(Id testId, Role role, Transaction& txn) {
         auto j = getById(testId, txn).toJson();
         j["questions"] = QuestionTable::getByTestId(testId, role, txn);
 
@@ -2880,12 +2974,12 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     DEF_HANDLER(Test::getQuestions) {
-        User::authentication(request, txn).authorize(
+        User::authentication(request, txn).authorize({
             Roles::teacher
-        );
+        });
 
         return QuestionTable::getByTestId(
-            params.get<IdType>("test_id"),
+            params.get<Id>("test_id"),
             Roles::teacher,
             txn
         ).dump(); 
@@ -2898,7 +2992,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         );
 
         return getFull_(
-            params.get<IdType>("test_id"),
+            params.get<Id>("test_id"),
             Roles::teacher,
             txn
         )
@@ -2911,12 +3005,12 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         getById(testId, txn);
 
         return toJsonList<Group>(
             txn.exec_params(
-                "SELECT * FROM test.get_groups($1)",
+                "SELECT * FROM test.avail_groups($1);",
                 testId
             )
         )
@@ -2929,7 +3023,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         auto groupId = Queries(request).getOr("group_id", "0");
         getById(testId, txn);
 
@@ -2944,31 +3038,31 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    DEF_HANDLER(Test::getStudentsResults) {
-        User::authentication(request, txn).authorize(
-            Roles::teacher
-        );
+    DEF_HANDLER(Test::getResults) {
+        auto teacher = User::authentication(request, txn);
+        teacher.authorize(Roles::teacher);
 
-        auto testId = params.get<IdType>("test_id");
-        auto groupId = Queries(request).getOr("group_id", "0");
+        Queries queries(request);
+
+        auto testId = params.get<Id>("test_id");
         getById(testId, txn);
 
-        return toJsonList<Result>(
-            txn.exec_params(
-                "SELECT * FROM test.get_students_results($1, $2)",
-                testId,
-                groupId
-            )
-        )
-        .dump();
+        return Test::filterResults(
+            testId,
+            0,
+            teacher,
+            request,
+            txn
+        ).dump();
     }
 
     
-    DEF_HANDLER(Test::getOneStudentResult) {
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
+    DEF_HANDLER(Test::getStudentResult) {
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
 
-        User::authentication(request, txn).authorize({
+        auto user = User::authentication(request, txn);
+        user.authorize({
             Roles::teacher,
             User::IMyself{
                 studentId,
@@ -2979,14 +3073,13 @@ auto get(pqxx::result const& res, std::string const& name) {
         Test::getById(testId, txn);
         User::getById(studentId, txn);
 
-        return Result(
-            txn.exec_params(
-                "SELECT * FROM test.get_one_student_result($1, $2);",
-                testId,
-                studentId
-            )
-        )
-        .toJson();
+        return Test::filterResults(
+            testId,
+            0,
+            user,
+            request,
+            txn
+        ).dump();
     }
 
 
@@ -2995,15 +3088,15 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
         
         Test::getById(testId, txn);
         User::getById(studentId, txn);
 
         return toJsonList<Attempt>(
             txn.exec_params(
-                "SELECT * FROM test.get_student_attempts($1, $2);",
+                "SELECT * FROM attempt.get($1, $2);",
                 testId,
                 studentId
             )
@@ -3013,9 +3106,9 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     DEF_HANDLER(Test::getStudentOneAttempt) {
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
-        auto attemptNumber = params.get<IdType>("attempt_number");
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
+        auto attemptNumber = params.get<Id>("attempt_number");
 
         User::authentication(request, txn).authorize({
             Roles::teacher,
@@ -3030,22 +3123,23 @@ auto get(pqxx::result const& res, std::string const& name) {
 
         return Attempt(
             txn.exec_params(
-                "SELECT * FROM test.get_student_attempt($1, $2, $3);",
+                "SELECT * FROM attempt.get($1, $2, $3);",
                 testId,
                 studentId,
                 attemptNumber
             )
         )
-        .toJson();
+        .toJson().dump();;
     }
 
 
     DEF_HANDLER(Test::getStudentOneAnswers) {
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
-        auto attemptNumber = params.get<IdType>("attempt_number");
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
+        auto attemptNumber = params.get<Id>("attempt_number");
 
-        User::authentication(request, txn).authorize({
+        auto user = User::authentication(request, txn);
+        user.authorize({
             Roles::teacher,
             User::IMyself{
                 studentId,
@@ -3056,23 +3150,26 @@ auto get(pqxx::result const& res, std::string const& name) {
         Test::getById(testId, txn);
         User::getById(studentId, txn);
 
-        return toJsonList<Result>(
+        return toJsonList<Answer>(
             txn.exec_params(
-                "SELECT * FROM test.get_student_answers($1, $2, $3);",
+                "SELECT * FROM attempt.get_answers($1, $2, $3, $4);",
                 testId,
                 studentId,
-                attemptNumber
+                attemptNumber,
+                user.role() == Roles::student
             )
-        );
+        )
+        .dump();
     }
 
 
     DEF_HANDLER(Test::getStudentOneResults) {
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
-        auto attemptNumber = params.get<IdType>("attempt_number");
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
+        auto attemptNumber = params.get<Id>("attempt_number");
 
-        User::authentication(request, txn).authorize({
+        auto user = User::authentication(request, txn);
+        user.authorize({
             Roles::teacher,
             User::IMyself{
                 studentId,
@@ -3083,14 +3180,16 @@ auto get(pqxx::result const& res, std::string const& name) {
         Test::getById(testId, txn);
         User::getById(studentId, txn);
 
-        return toJsonList<Result>(
+        return toJsonList<AnswerResult>(
             txn.exec_params(
-                "SELECT * FROM test.get_student_results($1, $2, $3);",
+                "SELECT * FROM attempt.get_results($1, $2, $3, $4);",
                 testId,
                 studentId,
-                attemptNumber
+                attemptNumber,
+                user.role() == Roles::student
             )
-        );
+        )
+        .dump();
     }
 
 
@@ -3099,8 +3198,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto groupId = params.get<IdType>("group_id");
+        auto testId = params.get<Id>("test_id");
+        auto groupId = params.get<Id>("group_id");
 
         Test::getById(testId, txn);
         Group::getById(groupId, txn);
@@ -3119,8 +3218,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
 
         Test::getById(testId, txn);
         User::getById(studentId, txn);
@@ -3139,8 +3238,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto groupId = params.get<IdType>("group_id");
+        auto testId = params.get<Id>("test_id");
+        auto groupId = params.get<Id>("group_id");
 
         Test::getById(testId, txn);
         Group::getById(groupId, txn);
@@ -3159,8 +3258,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto studentId = params.get<IdType>("student_id");
+        auto testId = params.get<Id>("test_id");
+        auto studentId = params.get<Id>("student_id");
 
         Test::getById(testId, txn);
         User::getById(studentId, txn);
@@ -3179,7 +3278,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         getById(testId, txn);
 
         Queries queries(request);
@@ -3206,15 +3305,14 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto questionId = params.get<IdType>("question_id");
+        auto testId = params.get<Id>("test_id");
+        auto questionId = params.get<Id>("question_id");
         
         Test::getById(testId, txn);
         Question::getById(questionId, txn);
 
         txn.exec_params(
-            "CALL test.delete_question($1, $2);",
-            testId,
+            "CALL test.delete_question($1);",
             questionId
         );
         return "";
@@ -3226,7 +3324,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         Test::getById(testId, txn);
 
         QuestionTable question(json::parse(request.body()));
@@ -3243,9 +3341,9 @@ auto get(pqxx::result const& res, std::string const& name) {
         teacher.authorize(Roles::teacher);
 
         auto j = json::parse(request.body());
-        auto subjectId = get<IdType>(j, "subject_id");
+        auto subjectId = get<Id>(j, "subject_id");
 
-        Group::getById(subjectId, txn);
+        Subject::getById(subjectId, txn);
         Test test(j);
 
         auto res = txn.exec_params(
@@ -3266,10 +3364,12 @@ auto get(pqxx::result const& res, std::string const& name) {
             test.available_until
         );
 
-        auto id = get<IdType>(res, "id");
+        auto id = get<Id>(res, "id");
 
-        for (auto& jq : get<json>(j, "questions")) {
-            QuestionTable(jq).post(id, txn);
+        if (j.find("questions") != j.end()) {
+            for (auto& jq : get<json>(j, "questions")) {
+                QuestionTable(jq).post(id, txn);
+            }
         }
         
         return json{
@@ -3283,7 +3383,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto student = User::authentication(request, txn);
         student.authorize(Roles::student);
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         auto test = Test::getById(testId, txn);
         test.checkTimePeriod();
 
@@ -3291,14 +3391,21 @@ auto get(pqxx::result const& res, std::string const& name) {
             txn,
             "SELECT * FROM test.new_attempt($1, $2, $3);"
         ).addException(
-            12345,
+            50000,
             Conflict("закончились попытки")
+        ).addException(
+            50001,
+            NotEnoughRights(
+                "тест (id=%d) недоступен для этого студента (id=%d)"_fmt
+                % testId
+                % student.id
+            )
         );
 
-        auto id = get<IdType>(
+        auto id = get<Id>(
             newAttempt(
-                student.id,
                 testId,
+                student.id,
                 strTime(system_clock::now())
             ),
             "id"
@@ -3320,22 +3427,25 @@ auto get(pqxx::result const& res, std::string const& name) {
         auto answers = get<json>(j, "answers");
 
         auto test = Test::getById(
-            params.get<IdType>("test_id"),
+            params.get<Id>("test_id"),
             txn
         );
         auto attempt = Attempt::getById(
-            get<IdType>(j, "attempt_id"),
+            get<Id>(j, "attempt_id"),
             txn
         );
 
+        auto now = system_clock::now();
+
         attempt.checkOwner(student);
-        test.checkDuration(attempt);
-        test.checkAttemptCnt(answers.size());
+        test.checkDuration(attempt, now);
+        test.chechAnswersCnt(answers.size());
 
         for (auto& ja : answers) {           
             toAnswer(Answer{ja}, attempt.id, txn);
         }
 
+        test.attemptFinish(attempt.id, now, txn);
         return "";
     }
 
@@ -3345,7 +3455,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         Test test(json::parse(request.body()));
 
         auto res = txn.exec_params(
@@ -3374,8 +3484,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto questionId = params.get<IdType>("question_id");
+        auto testId = params.get<Id>("test_id");
+        auto questionId = params.get<Id>("question_id");
 
         Test::getById(testId, txn);
         Question::getById(questionId, txn);
@@ -3383,7 +3493,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         QuestionTable question(json::parse(request.body()));
 
         txn.exec_params(
-            "SELECT * FROM test.put_question($1, $2, $3, $4, $5);",
+            "CALL question.put($1, $2, $3, $4, $5);",
             questionId,
             question.question_text,
             question.specification.dump(),
@@ -3400,7 +3510,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
+        auto testId = params.get<Id>("test_id");
         Test::getById(testId, txn);
 
         txn.exec_params(
@@ -3421,8 +3531,8 @@ auto get(pqxx::result const& res, std::string const& name) {
             Roles::teacher
         );
 
-        auto testId = params.get<IdType>("test_id");
-        auto questionId = params.get<IdType>("question_id");
+        auto testId = params.get<Id>("test_id");
+        auto questionId = params.get<Id>("question_id");
 
         Test::getById(testId, txn);
         Question::getById(questionId, txn);
@@ -3440,11 +3550,83 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    Result MultipleChoice::checkAnswer(Answer const& answer) const {
+    DEF_HANDLER(Attempt::getOne) {
+        auto attempt = getById(
+            params.get<Id>("attempt_id"),
+            txn
+        );
+
+        User::authentication(request, txn).authorize({
+            Roles::teacher,
+            User::IMyself{
+                attempt.student_id,
+                Roles::student
+            }
+        });
+
+        return attempt.toJson().dump();
+    }
+
+
+    DEF_HANDLER(Attempt::getAnswers) {
+        auto attempt = getById(
+            params.get<Id>("attempt_id"),
+            txn
+        );
+
+        auto user = User::authentication(request, txn);
+        user.authorize({
+            Roles::teacher,
+            User::IMyself{
+                attempt.student_id,
+                Roles::student
+            }
+        });
+
+        return toJsonList<Answer>(
+            txn.exec_params(
+                "SELECT * FROM attempt.get_answers($1, $2);",
+                attempt.id,
+                user.role() == Roles::student
+            )
+        )
+        .dump();
+    }
+
+
+    DEF_HANDLER(Attempt::getResults) {
+        auto attempt = getById(
+            params.get<Id>("attempt_id"),
+            txn
+        );
+
+        auto user = User::authentication(request, txn);
+        user.authorize({
+            Roles::teacher,
+            User::IMyself{
+                attempt.student_id,
+                Roles::student
+            }
+        });
+
+        return toJsonList<AnswerResult>(
+            txn.exec_params(
+                "SELECT * FROM attempt.get_results($1, $2);",
+                attempt.id,
+                user.role() == Roles::student
+            )
+        )
+        .dump();
+    }
+
+
+
+
+    AnswerResult MultipleChoice::checkAnswer(Answer const& answer) const {
         auto userLabels = answer.answer.get<vector<int>>();
         auto rightLabels = right_answer.get<vector<int>>();
 
-        Result res;
+        AnswerResult res;
         long rightsCnt = 0;
 
         for (auto label : userLabels) {
@@ -3463,7 +3645,7 @@ auto get(pqxx::result const& res, std::string const& name) {
         }
 
         res.answer_id = answer.id;
-        res.percentage += rightsCnt * max_points / rightLabels.size();
+        res.percentage = rightsCnt / (double) rightLabels.size();
         res.points = max_points * res.percentage;
 
         return res;
@@ -3472,7 +3654,7 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     #define GET(field) field(get<decltype(field)>(ref, #field))
     
-    Result::Result(pqxx::result::reference const& ref)
+    AnswerResult::AnswerResult(pqxx::result::reference const& ref)
         : GET(id)
         , GET(answer_id)
         , GET(percentage)
@@ -3485,15 +3667,15 @@ auto get(pqxx::result const& res, std::string const& name) {
     #undef GET
     
 
-    Result::Result(pqxx::result const& res)
-        : Result(getRow(res))
+    AnswerResult::AnswerResult(pqxx::result const& res)
+        : AnswerResult(getRow(res))
     {}
         
 
     #define GET(field) field(get<decltype(field)>(j, #field))
     #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
     
-    Result::Result(nlohmann::json const& j)
+    AnswerResult::AnswerResult(nlohmann::json const& j)
         : GET(answer_id)
         , GET(percentage)
         , GET(points)
@@ -3506,13 +3688,61 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     #define SET(field) {#field, field}
     
-    json Result::toJson() const {
+    json AnswerResult::toJson() const {
         return {
             SET(id),
             SET(answer_id),
             SET(percentage),
             SET(points),
             SET(details)
+        };
+    }
+
+    #undef GET
+
+
+    #define GET(field) field(get<decltype(field)>(ref, #field))
+    
+    TestResult::TestResult(pqxx::result::reference const& ref)
+        : GET(test_id)
+        , GET(student_id)
+        , GET(attempt_id)
+        , GET(percentage)
+        , GET(points)
+    {}
+    
+    #undef GET
+    
+
+    TestResult::TestResult(pqxx::result const& res)
+        : TestResult(getRow(res))
+    {}
+        
+
+    #define GET(field) field(get<decltype(field)>(j, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
+    
+    TestResult::TestResult(nlohmann::json const& j)
+        : GET(test_id)
+        , GET(student_id)
+        , GET(attempt_id)
+        , GET(percentage)
+        , GET(points)
+    {}
+
+    #undef GET_OR
+    #undef GET
+
+
+    #define SET(field) {#field, field}
+    
+    json TestResult::toJson() const {
+        return {
+            SET(test_id),
+            SET(student_id),
+            SET(attempt_id),
+            SET(percentage),
+            SET(points)
         };
     }
 
@@ -3567,14 +3797,19 @@ auto get(pqxx::result const& res, std::string const& name) {
 
 
     #define GET(field) field(get<decltype(field)>(ref, #field))
+    #define GET_OR(field, other) field(getOr<decltype(field)>(ref, #field, other))
     
     Attempt::Attempt(pqxx::result::reference const& ref)
-        : GET(number)
+        : GET_OR(id, 0)
+        , GET_OR(student_id, 0)
+        , GET_OR(test_id, 0)
+        , GET(number)
         , GET(points)
         , GET(start)
-        , GET(finish)
+        , GET_OR(finish, "")
     {}
     
+    #undef GET_OR
     #undef GET
     
 
@@ -3609,7 +3844,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             json::parse(get(ref, "specification"))
         )
         , right_answer(
-            json::parse(getOr(ref, "right_answer", ""s))
+            json::parse(getOr(ref, "right_answer", "{}"s))
         )
     {}
     
@@ -3625,9 +3860,12 @@ auto get(pqxx::result const& res, std::string const& name) {
     #define GET_OR(field, other) field(getOr<decltype(field)>(j, #field, other))
     
     QuestionTable::QuestionTable(nlohmann::json const& j)
-        : GET(max_points)
+        : GET_OR(id, 0)
+        , GET_OR(type_id, 0)
+        , GET_OR(test_id, 0)
+        , GET(max_points)
         , GET(question_text)
-        , GET(right_answer)
+        , GET_OR(right_answer, {})
         , GET(specification)
     {}
 
@@ -3652,9 +3890,9 @@ auto get(pqxx::result const& res, std::string const& name) {
 
     #undef SET
 
-    json QuestionTable::getByTestId(IdType testId, Role role, Transaction& txn) {
+    json QuestionTable::getByTestId(Id testId, Role role, Transaction& txn) {
         auto res = [&]{
-            if (role == Roles::admin) {
+            if (role == Roles::teacher) {
                 return txn.exec_params(
                     "SELECT * FROM test.get_questions_full($1);",
                     testId
@@ -3671,13 +3909,16 @@ auto get(pqxx::result const& res, std::string const& name) {
     }
 
 
-    IdType QuestionTable::post(IdType testId, Transaction& txn) const {
+    Id QuestionTable::post(Id testId, Transaction& txn) const {
         auto add = Execution(
             txn,
             "SELECT * FROM test.post_question($1, $2, $3, $4, $5, $6);"
         ).addException(
-            10000, //неверный тип ид,
+            23503,
             NotFound("question_type with id = %d"_fmt % type_id)
+        ).addException(
+            23514,
+            BadRequest("max_points=%d, but must be >= 0"_fmt % max_points)
         );
 
         auto res = add(
@@ -3689,7 +3930,7 @@ auto get(pqxx::result const& res, std::string const& name) {
             max_points
         );
         
-        return get<IdType>(res.front(), "id");
+        return get<Id>(res.front(), "id");
     }
 }
 
@@ -3885,6 +4126,10 @@ void setHandlers(AppLogic::HandlerManager& manager) {
             {verb::delete_, User::Teacher::deleteSubject}
     )
 
+    SET(
+        "/students/{student_id}/results",
+            {verb::get, User::Student::getTestsResults}
+    )
 
     SET(
         "/gts",
@@ -3894,6 +4139,89 @@ void setHandlers(AppLogic::HandlerManager& manager) {
     SET(
         "/gts/{gts_id}",
             {verb::delete_, GTS::delete_}
+    )
+
+    SET(
+        "/tests",
+            {verb::get, Test::getSome},
+            {verb::post, Test::post}
+    )
+    SET(
+        "/tests/{test_id}",
+            {verb::get, Test::getOne},
+            {verb::put, Test::putTest},
+            {verb::delete_, Test::delete_}
+    )
+    SET(
+        "/tests/{test_id}/questions",
+            {verb::get, Test::getQuestions},
+            {verb::post, Test::addQuestion}
+    )
+    SET(
+        "/tests/{test_id}/full",
+            {verb::get, Test::getFull}
+    )
+    SET(
+        "/tests/{test_id}/groups",
+            {verb::get, Test::getGroups}
+    )
+    SET(
+        "/tests/{test_id}/students",
+            {verb::get, Test::getStudents}
+    )
+    SET(
+        "/tests/{test_id}/results",
+            {verb::get, Test::getResults}
+    )
+    SET(
+        "/tests/{test_id}/students/attempts",
+            {verb::post, Test::addAttempt}
+    )
+    SET(
+        "/tests/{test_id}/students/answers",
+            {verb::post, Test::addAnswers}
+    )
+    SET(
+        "/tests/{test_id}/students/{student_id}/results",
+            {verb::get, Test::getStudentResult}
+    )
+    SET(
+        "/tests/{test_id}/students/{student_id}/attempts",
+            {verb::get, Test::getStudentAttempts}
+    )
+    SET(
+        "/tests/{test_id}/students/{student_id}/attempts/{attempt_number}",
+            {verb::get, Test::getStudentOneAttempt}
+    )
+    SET(
+        "/tests/{test_id}/students/{student_id}/answers/{attempt_number}",
+            {verb::get, Test::getStudentOneAnswers}
+    )
+    SET(
+        "/tests/{test_id}/students/{student_id}/results/{attempt_number}",
+            {verb::get, Test::getStudentOneResults}
+    )
+    SET(
+        "/tests/{id}/groups/{id}/ignore",
+            {verb::post, Test::addIgnoredGroup}
+    )
+    SET(
+        "tests/{id}/students/{id}/ignor",
+            {verb::post, Test::addIgnoredStudent}
+    )
+
+
+    SET(
+        "/attempts/{attempt_id}",
+            {verb::get, Attempt::getOne}
+    )
+    SET(
+        "/attempts/{attempt_id}/answers",
+            {verb::get, Attempt::getAnswers}
+    )
+    SET(
+        "/attempts/{attempt_id}/results",
+            {verb::get, Attempt::getResults}
     )
 }
 
