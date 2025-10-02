@@ -6,6 +6,7 @@
 #include <variant>
 #include <regex>
 #include <string_view>
+#include <set>
 
 #include <boost/format.hpp>
 #include <boost/beast/http.hpp>
@@ -13,13 +14,12 @@
 using namespace std;
 using namespace boost::beast;
 
-struct PathNodeHash {
-    std::size_t colonHash = hash<string>{}(":");
-
-    std::size_t operator()(string const& pathNode) {
-        return pathNode[0] == ':'
-                ? colonHash
-                : hash<string>{}(pathNode);
+struct SegmentCompare {
+    bool operator()(std::string const& seg1, std::string const& seg2) const {
+        return std::less<std::string>{}(
+            seg1[1] == ':' ? ":" : seg1,
+            seg2[1] == ':' ? ":" : seg2
+        );
     };
 };
 
@@ -51,12 +51,12 @@ using MethodMap = std::map<Method, Endpoint>;
 
 class Router {
     struct Node {
-        std::map<std::string, Node> subTree{};
+        std::map<std::string, Node, SegmentCompare> subTree{};
         MethodMap methodMap{};
     };
 
     std::map<std::string, MethodMap> staticPaths{};
-    std::map<std::string, Node> pathsTree{};
+    std::map<std::string, Node, SegmentCompare> pathsTree{};
 
 public:
     void validatePath(std::string const& path) {
@@ -74,13 +74,32 @@ public:
             return staticPaths[path];
         }
 
+        set<string> params{};
+        auto nextNode = [&](auto& tree, string const& segment) {
+            if (segment[1] == ':') {
+                if (has(params, segment)) {
+                    throw Runtime("Parameter \"%s\" repeated"_fmt % segment);
+                }
+                if (has(tree, ":"s)) {
+                    auto paramName = tree.find(":")->first;
+                    throw Runtime(
+                        "Conflict parameters: \"%s\" and \"%s\""_fmt
+                        % paramName
+                        % segment
+                    );
+                }
+                params.insert(segment);
+            }
+            return &tree[segment];
+        };
+
         regex r{R"(/\w+|/:\w+)"};
         sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
 
-        auto pNode = &pathsTree[(*segmentIt)[0]];
+        auto pNode = nextNode(pathsTree, (*segmentIt)[0]);
 
         while (++segmentIt != end) {
-            pNode = &pNode->subTree[(*segmentIt)[0]];
+            pNode = nextNode(pNode->subTree, (*segmentIt)[0]);
         }
         return pNode->methodMap;
     }
@@ -100,8 +119,9 @@ int main() {
     router.route(Method::get, "/items");
     router.route(Method::post, "/items");
     router.route(Method::get, "/items/:id/value");
-    router.route(Method::delete_, "/items/:id");
-    
+    router.route(Method::delete_, "/items/ii/:id");
+    router.route(Method::post, "/items/l/:id2/oo/:id2");
+
     int u;
     cout << u;
 }
