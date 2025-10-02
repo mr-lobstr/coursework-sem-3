@@ -14,23 +14,20 @@
 using namespace std;
 using namespace boost::beast;
 
-struct SegmentCompare {
-    bool operator()(std::string const& seg1, std::string const& seg2) const {
-        return std::less<std::string>{}(
-            seg1[1] == ':' ? ":" : seg1,
-            seg2[1] == ':' ? ":" : seg2
-        );
-    };
-};
 
-template <class K, class V, class H>
-bool has(std::map<K, V, H> const& map_, K const& key) {
-    return map_.find(key) != map_.end();
+
+template <class K, class V, class C, class K_>
+bool has(std::map<K, V, C> const& map, K_ const& key) {
+    return map.find(key) != map.end();
 }
 
-template <class Container, class Value>
-bool has(Container const& c, Value const& v) {
-    return std::find(c.begin(), c.end(), v) != c.end();
+template <class V, class V_>
+bool has(std::set<V> const& set, V_ const& v) {
+    return set.find(v) != set.end();
+}
+
+bool has(std::string const& str, char c) {
+    return std::find(str.begin(), str.end(), c) != str.end();
 }
 
 boost::format operator""_fmt(char const* cStr, std::size_t size) {
@@ -65,11 +62,22 @@ struct Runtime
 struct Endpoint { int i = 90; };
 
 using Method = http::verb;
-using MethodMap = std::map<Method, Endpoint>;
 
 class Router {
-    struct Node {
-        std::map<std::string, Node, SegmentCompare> subTree{};
+    using MethodMap = std::map<Method, Endpoint>;
+
+    struct SegmentCompare {
+        bool operator()(std::string const& seg1, std::string const& seg2) const {
+            return std::less<std::string>{}(
+                seg1[1] == ':' ? ":" : seg1,
+                seg2[1] == ':' ? ":" : seg2
+            );
+        };
+    };
+
+    struct Node 
+        : std::map<std::string, Node, SegmentCompare>
+    {
         MethodMap methodMap{};
     };
 
@@ -98,7 +106,7 @@ public:
                 if (has(params, segment)) {
                     throw Runtime("parameter \"%s\" repeated", segment);
                 }
-                if (has(tree, ":"s)) {
+                if (has(tree, ":")) {
                     auto paramName = tree.find(":")->first;
                     throw Runtime(
                         "conflict parameters: \"%s\" and \"%s\"", paramName, segment
@@ -113,19 +121,14 @@ public:
         sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
 
         auto pNode = nextNode(pathsTree, (*segmentIt)[0]);
-
         while (++segmentIt != end) {
-            pNode = nextNode(pNode->subTree, (*segmentIt)[0]);
+            pNode = nextNode(*pNode, (*segmentIt)[0]);
         }
         return pNode->methodMap;
     } 
 
     Endpoint& route(Method method, std::string const& path) try {
-        auto [it, succes] = route(path).try_emplace(method, Endpoint{});
-        if (not succes) {
-            throw Runtime("endpoint already exist");
-        }
-        return it->second;
+        return route(path)[method];
     } catch (runtime_error const& e) {
         throw Runtime(
             "during routing endpoint \"%s %s\": %s", to_string(method), path, e.what()
@@ -140,8 +143,7 @@ int main() {
     router.route(Method::post, "/items");
     router.route(Method::get, "/items/:id/value");
     router.route(Method::delete_, "/items/ii/:id");
-    router.route(Method::post, "/items/l/:id2/oo/:id2");
+    // router.route(Method::post, "/items/l/:id2/oo/:id2");
 
-    int u;
-    cout << u;
+    int u;    cout << u;
 }
