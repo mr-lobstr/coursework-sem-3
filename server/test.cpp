@@ -5,7 +5,7 @@
 #include <functional>
 #include <variant>
 #include <regex>
-#include <span>
+#include <string_view>
 
 #include <boost/format.hpp>
 #include <boost/beast/http.hpp>
@@ -44,9 +44,7 @@ struct Runtime: std::runtime_error {
 };
 
 
-struct MethodMap {};
-
-struct Endpoint {};
+struct Endpoint { int i = 90; };
 
 using Method = http::verb;
 using MethodMap = std::map<Method, Endpoint>;
@@ -61,29 +59,35 @@ class Router {
     std::map<std::string, Node> pathsTree{};
 
 public:
-    MethodMap& route(std::string const& path) {
+    void validatePath(std::string const& path) {
         regex r{R"((/\w+|/:\w+)+)"};
         smatch match{};
-
         if (not regex_match(path, match, r)) {
             throw Runtime("Uncorrect path: \"%s\""_fmt % path);
         }
+    }
+
+    MethodMap& route(std::string const& path) {
+        validatePath(path);
 
         if (not has(path, ':')) {
             return staticPaths[path];
         }
 
-        auto [it, _] = pathsTree.try_emplace(match[1], Node{});
+        regex r{R"(/\w+|/:\w+)"};
+        sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
 
-        for (size_t i = 2; i < match.size(); ++i) {
-            tie(it, _) = it->second.subTree.try_emplace(match[i], Node{});
+        auto pNode = &pathsTree[(*segmentIt)[0]];
+
+        while (++segmentIt != end) {
+            pNode = &pNode->subTree[(*segmentIt)[0]];
         }
-        return it->second.methodMap;
+        return pNode->methodMap;
     }
 
-    Endpoint& route(std::string const& path, Method method) {
-        auto [it, alreadyExist] = route(path).try_emplace(method, Endpoint{});
-        if (alreadyExist) {
+    Endpoint& route(Method method, std::string const& path) {
+        auto [it, succes] = route(path).try_emplace(method, Endpoint{});
+        if (not succes) {
             throw Runtime("Endpoint \"%s %s\""_fmt % to_string(method) % path);
         }
         return it->second;
@@ -92,5 +96,12 @@ public:
 };
 
 int main() {
-
+    Router router{};
+    router.route(Method::get, "/items");
+    router.route(Method::post, "/items");
+    router.route(Method::get, "/items/:id/value");
+    router.route(Method::delete_, "/items/:id");
+    
+    int u;
+    cout << u;
 }
