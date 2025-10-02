@@ -37,9 +37,27 @@ boost::format operator""_fmt(char const* cStr, std::size_t size) {
     return boost::format(string(cStr, size));
 }
 
-struct Runtime: std::runtime_error {
+struct Runtime
+    : std::runtime_error
+{
+    Runtime(std::string const& msg)
+        : std::runtime_error(msg)
+    {}
+
     Runtime(boost::format const& fmt)
-        : std::runtime_error(fmt.str())
+        : Runtime(fmt.str())
+    {}
+
+    template <class... Ts>
+    Runtime(boost::format fmt, Ts&&... ts)
+        : Runtime([&]{
+            return (fmt % ... % ts);
+        }())
+    {}
+
+    template <class... Ts>
+    Runtime(std::string const& msg, Ts&&... ts)
+        : Runtime(boost::format{msg}, std::forward<Ts>(ts)...)
     {}
 };
 
@@ -63,7 +81,7 @@ public:
         regex r{R"((/\w+|/:\w+)+)"};
         smatch match{};
         if (not regex_match(path, match, r)) {
-            throw Runtime("Uncorrect path: \"%s\""_fmt % path);
+            throw Runtime("uncorrect path");
         }
     }
 
@@ -78,14 +96,12 @@ public:
         auto nextNode = [&](auto& tree, string const& segment) {
             if (segment[1] == ':') {
                 if (has(params, segment)) {
-                    throw Runtime("Parameter \"%s\" repeated"_fmt % segment);
+                    throw Runtime("parameter \"%s\" repeated", segment);
                 }
                 if (has(tree, ":"s)) {
                     auto paramName = tree.find(":")->first;
                     throw Runtime(
-                        "Conflict parameters: \"%s\" and \"%s\""_fmt
-                        % paramName
-                        % segment
+                        "conflict parameters: \"%s\" and \"%s\"", paramName, segment
                     );
                 }
                 params.insert(segment);
@@ -102,14 +118,18 @@ public:
             pNode = nextNode(pNode->subTree, (*segmentIt)[0]);
         }
         return pNode->methodMap;
-    }
+    } 
 
-    Endpoint& route(Method method, std::string const& path) {
+    Endpoint& route(Method method, std::string const& path) try {
         auto [it, succes] = route(path).try_emplace(method, Endpoint{});
         if (not succes) {
-            throw Runtime("Endpoint \"%s %s\""_fmt % to_string(method) % path);
+            throw Runtime("endpoint already exist");
         }
         return it->second;
+    } catch (runtime_error const& e) {
+        throw Runtime(
+            "during routing endpoint \"%s %s\": %s", to_string(method), path, e.what()
+        );
     }
     
 };
