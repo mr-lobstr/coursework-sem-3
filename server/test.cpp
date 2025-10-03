@@ -100,7 +100,7 @@ public:
     MethodMap& route(std::string const& path) {
         validatePath(path);
 
-        if (not has(path, ':')) {
+        if (path.find(':') == -1) {
             return staticPaths[path];
         }
 
@@ -161,8 +161,7 @@ public:
             auto it = tree.find(segment);
 
             if (it == tree.end()) {
-                it = tree.find(":");
-                if (it != tree.end()) {
+                if (it = tree.find(":"); it != tree.end()) {
                     auto name = it->first.substr(2);
                     auto value = segment.substr(1);
                     params[name] = value;
