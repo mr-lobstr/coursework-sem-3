@@ -1,0 +1,44 @@
+#ifndef MY_UTILS_HPP_GUARD
+#define MY_UTILS_HPP_GUARD
+
+#include <type_traits>
+#include <algorithm>
+
+namespace http_tools {
+
+    template <class Container, class = void>
+    struct HasFindElemS: std::false_type {};
+
+
+    template <class Container>
+    struct HasFindElemS<
+        Container,
+        std::void_t<decltype(
+            std::declval<Container>().find({}) == std::declval<Container>().end()
+        )>
+    >
+        : std::true_type
+    {};
+
+
+    template <class Container>
+    using HasFindElem = HasFindElemS<Container>;
+
+
+    template <class Container>
+    constexpr bool HasFindElemV = HasFindElemS<Container>::value;
+
+
+    template <class C, class T, typename std::enable_if<HasFindElemV<C>, int>::type = 0>
+    bool in(T&& t, C const& c) {
+        return c.find(std::forward<T>(t)) != c.end();
+    }
+
+    
+    template <class C, class T, typename std::enable_if<!HasFindElemV<C>, int>::type = 0>
+    bool in(T&& t, C const& c) {
+        return find(c.begin(), c.end(), std::forward<T>(t)) == c.end();
+    }
+}
+
+#endif
