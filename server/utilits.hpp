@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <algorithm>
 #include <regex>
+#include <charconv>
 #include <boost/range/iterator_range.hpp>
 
 namespace http_tools {
@@ -48,6 +49,18 @@ namespace http_tools {
         auto range = boost::make_iterator_range(std::forward<Ts>(ts)...);
         auto regexIt = std::sregex_iterator{range.begin(), range.end(), r};
         return boost::make_iterator_range(regexIt, std::sregex_iterator{});
+    }
+
+
+    template <class T>
+    T fromStr(std::string const& str) {
+        T tmp{};
+        auto [ptr, ec] = std::from_chars(str.data(), str.size(), tmp);
+
+        if(ec != std::errc()) {
+            throw std::invalid_argument("conversion failed from \"" + str +"\"");
+        }
+        return value;
     }
 }
 

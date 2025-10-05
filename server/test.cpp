@@ -7,10 +7,14 @@
 #include <regex>
 #include <string_view>
 #include <set>
+#include <charconv>
 
 #include <boost/format.hpp>
 #include <boost/beast/http.hpp>
 #include <boost/range/iterator_range.hpp>
+#include <boost/url/url.hpp>
+
+#include <nlohmann/json.hpp>
 
 #include "./http_error_exceptions.hpp"
 #include "./utilits.hpp"
@@ -19,6 +23,9 @@ using namespace std;
 using namespace boost::beast;
 using boost::iterator_range;
 using boost::make_iterator_range;
+using boost::urls::url;
+
+using json = nlohmann::json;
 
 using namespace http_tools;
 
@@ -178,6 +185,83 @@ private:
 private:
     Endpoints const& endpoints_;
 };
+
+#define BoostReq http::request<http::string_body>
+
+class Request
+    : public http::request<http::string_body>
+{
+    using UrlParams = std::map<std::string, std::string>;
+
+public:
+    template <
+        class... Ts,
+        class=std::enable_if_t<std::is_constructible_v<BoostReq, Ts...>>
+    >
+    Request(Ts&&... ts)
+        : BoostReq{std::forward<Ts>(ts)...}
+    {
+        auto params = url(req.target()).encoded_params();
+        for (auto [name, value, _]: params) {
+            urlParams_[string{name}] = value;
+        }
+    }
+
+    void pathParams(PathParams& params) {
+        pathParams_ = params;
+    }
+
+    PathParams& pathParams() noexcept {
+        return pathParams_;
+    }
+
+    PathParams const& pathParams() const noexcept {
+        return pathParams_;
+    }
+
+    std::string pathParam(std::string const& paramName) const {
+        if (auto it = pathParams_.find(paramName); it != pathParams_.end()) {
+            return it->second;
+        }
+        Runtime(R"(unknown path parameter`s name: "%s")", paramName);
+    }
+
+    template <class T>
+    T pathParam(std::string const& paramName) const {
+        return fromStr<T>(paramName);
+    }
+
+    UrlParams& urlParams() noexcept {
+        return urlParams_;
+    }
+
+    UrlParams const& urlParams() const noexcept {
+        return urlParams_;
+    }
+
+    std::string urlParam(std::string const& paramName) const {
+        if (auto it = urlParams_.find(paramName); it != urlParams_.end()) {
+            return it->second;
+        }
+        Runtime(R"(unknown url query parameter`s name: "%s")", paramName);
+    }
+
+    template <class T>
+    T urlParam(std::string const& paramName) const {
+        return fromStr<T>(paramName);
+    }
+
+    nlohmann::json jBody() const {
+        return json::parse(body());
+    }
+
+private:
+    PathParams pathParams_{};
+    UrlParams urlParams_{};
+};
+
+#undef BoostReq
+
 
 #define POST Method::post
 
