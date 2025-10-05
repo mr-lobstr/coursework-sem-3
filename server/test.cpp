@@ -10,71 +10,27 @@
 
 #include <boost/format.hpp>
 #include <boost/beast/http.hpp>
+#include <boost/range/iterator_range.hpp>
 
 #include "./http_error_exceptions.hpp"
 #include "./utilits.hpp"
 
 using namespace std;
 using namespace boost::beast;
+using boost::iterator_range;
+using boost::make_iterator_range;
 
 using namespace http_tools;
-
-// template <class K, class V, class C, class K_>
-// bool has(std::map<K, V, C> const& map, K_ const& key) {
-//     return map.find(key) != map.end();
-// }
-
-// template <class V, class V_>
-// bool has(std::set<V> const& set, V_ const& v) {
-//     return set.find(v) != set.end();
-// }
-
-// bool has(std::string const& str, char c) {
-//     return std::find(str.begin(), str.end(), c) != str.end();
-// }
-
-// boost::format operator""_fmt(char const* cStr, std::size_t size) {
-//     return boost::format(string(cStr, size));
-// }
-
-// struct Runtime
-//     : std::runtime_error
-// {
-//     Runtime(std::string const& msg)
-//         : std::runtime_error(msg)
-//     {}
-
-//     Runtime(boost::format const& fmt)
-//         : Runtime(fmt.str())
-//     {}
-
-//     template <class... Ts>
-//     Runtime(boost::format fmt, Ts&&... ts)
-//         : Runtime([&]{
-//             return (fmt % ... % ts);
-//         }())
-//     {}
-
-//     template <class... Ts>
-//     Runtime(std::string const& msg, Ts&&... ts)
-//         : Runtime(boost::format{msg}, std::forward<Ts>(ts)...)
-//     {}
-
-//     void setPrefix(std::string const& prefix) {
-//         runtime_error tmp{prefix + what()};
-//         *(runtime_error* )this = runtime_error{prefix + what()};
-//     }
-// };
 
 
 struct Endpoint { int i = 90; };
 
 using Method = http::verb;
 using PathParams = std::map<std::string, std::string>;
+using MethodsMap = std::map<Method, Endpoint>;
 
-class Router {
-    using MethodMap = std::map<Method, Endpoint>;
 
+class Endpoints {
     struct SegmentCompare {
         bool operator()(std::string const& seg1, std::string const& seg2) const {
             return std::less<std::string>{}(
@@ -84,33 +40,34 @@ class Router {
         };
     };
 
-    struct Node 
-        : std::map<std::string, Node, SegmentCompare>
+    struct PathTree
+        : std::map<std::string, PathTree, SegmentCompare>
     {
-        MethodMap methodMap{};
+        MethodsMap methodMap{};
     };
 
-    std::map<std::string, MethodMap> staticPaths{};
-    std::map<std::string, Node, SegmentCompare> pathsTree{};
+private:
+    friend class Router;
+    friend class Resolver;
 
-public:
-    void validatePath(std::string const& path) const {
-        regex r{R"((/\w+|/:\w+)+)"};
-        smatch match{};
-        if (not regex_match(path, match, r)) {
-            throw Runtime("uncorrect path");
-        }
-    }
+    std::map<std::string, MethodsMap> staticPaths{};
+    PathTree pathsRoot{};
+};
 
-    MethodMap& route(std::string const& path) {
-        validatePath(path);
+
+class Router {
+    Endpoints& endpoints_;
+
+private:
+    MethodsMap& route(std::string const& path) {
+        // validatePath(path);
 
         if (in(':', path)) {
-            return staticPaths[path];
+            return endpoints_.staticPaths[path];
         }
 
         set<string> params{};
-        auto nextNode = [&](auto& tree, string const& segment) {
+        auto nextNode = [&](auto& tree, auto segment) {
             if (segment[0] == ':') {
                 if (in(segment, params)) {
                     throw Runtime("parameter \"%s\" repeated", segment);
@@ -119,45 +76,78 @@ public:
                 auto it = tree.find(":");
                 if (it != tree.end() and it->first != segment) {
                     throw Runtime(
-                        "conflict parameters: \"%s\" and \"%s\"", it->first, segment
+                        "conflict parameters: \"%s\" and \"%s\"",
+                        it->first,
+                        segment
                     );
                 }
-
                 params.insert(segment);
             }
             return &tree[segment];
         };
 
         regex r{R"(/(\w+|:\w+))"};
-        sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
+        auto root = &endpoints_.pathsRoot;
 
-        auto pNode = nextNode(pathsTree, (*segmentIt)[1]);
-        while (++segmentIt != end) {
-            pNode = nextNode(*pNode, (*segmentIt)[1]);
+        for (auto segment : sregexRange(r, path)) {
+            root = nextNode(*root, segment[1].str());
         }
-        return pNode->methodMap;
-    } 
+        return root->methodMap;
+    }
+
+public:
+    Router(Endpoints& endpoints)
+        : endpoints_{endpoints}
+    {}
+
+    static
+    void validatePath(std::string const& path) {
+        regex r{R"((/\w+|/:\w+)+)"};
+        if (not regex_match(path, r)) {
+            throw Runtime("uncorrect path");
+        }
+    }
 
     Endpoint& route(Method method, std::string const& path) try {
         return route(path)[method];
     } catch (exception const& e) {
         throw Runtime(
-            "during routing endpoint \"%s %s\": %s", to_string(method), path, e.what()
+            "during routing endpoint \"%s %s\": %s",
+            to_string(method),
+            path,
+            e.what()
         );
-    }
+    }    
+};
 
-    void validateRequestPath(std::string const& path) const {
+
+class Resolver {
+public:
+    Resolver(Endpoints const& endpoints)
+        : endpoints_{endpoints}
+    {}
+
+    static
+    void validatePath(std::string const& path) {
         regex r{R"((/\w+)+)"};
-        smatch match{};
-        if (not regex_match(path, match, r)) {
+        if (not regex_match(path, r)) {
             throw BadRequest{"bad path"};
         }
     }
 
-    std::pair<MethodMap const&, PathParams> resolve(std::string const& path) {
-        validateRequestPath(path);
+    std::pair<Endpoint const&, PathParams> resolve(Method method, std::string const& path) try {
+        auto [methodMap, params] = resolve(path);
+        return {methodMap.at(method), params};        
+    } catch (out_of_range) {
+        throw MethodNotAllowed{};
+    }
 
-        if (auto it = staticPaths.find(path); it != staticPaths.end()) {
+private:
+    std::pair<MethodsMap const&, PathParams> resolve(std::string const& path) {
+        validatePath(path);
+
+        auto it = endpoints_.staticPaths.find(path);
+        if (it != endpoints_.staticPaths.end()) {
             return {it->second, {}};
         }
 
@@ -176,22 +166,17 @@ public:
             return &it->second;
         };
 
-        regex r{R"(/(\w+))"};
-        sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
+        regex r{R"(/(\w+|:\w+))"};
+        auto root = &endpoints_.pathsRoot;
 
-        auto pNode = nextNode(pathsTree, (*segmentIt)[1]);
-        while (++segmentIt != end) {
-            pNode = nextNode(*pNode, (*segmentIt)[1]);
+        for (auto segment : sregexRange(r, path)) {
+            root = nextNode(*root, segment[1].str());
         }
-        return {pNode->methodMap, params};
+        return {root->methodMap, params};
     }
 
-    std::pair<Endpoint const&, PathParams> resolve(Method method, std::string const& path) try {
-        auto [methodMap, params] = resolve(path);
-        return {methodMap.at(method), params};        
-    } catch (out_of_range) {
-        throw MethodNotAllowed{};
-    }
+private:
+    Endpoints const& endpoints_;
 };
 
 #define POST Method::post
@@ -199,8 +184,9 @@ public:
 
 #include <optional>
 
-int main() {
-    Router router{};
+int main() try {
+    Endpoints endpoints{};
+    Router router{endpoints};
     router.route(Method::get, "/items").i = 91;
     router.route(POST, "/items").i = 78;
     router.route(Method::get, "/items/:id/value").i = 67;
@@ -208,8 +194,10 @@ int main() {
     router.route(Method::delete_, "/items/ii/:id/op/:pum_id/:res_id").i = 56;
     // router.route(Method::post, "/items/l/:id2/oo/:id2");
 
+    Resolver resolver{endpoints};
+
     auto f = [&](Method m, string const& path) {
-        auto [e, p] = router.resolve(m, path);
+        auto [e, p] = resolver.resolve(m, path);
         cout << e.i << endl;
         for (auto [k, v] : p) {
             cout << k << ":" << v << endl;
@@ -235,4 +223,6 @@ int main() {
 
 
     int u;    cout << u;
+} catch (exception const& e) {
+    cout << endl << e.what() << endl;
 }

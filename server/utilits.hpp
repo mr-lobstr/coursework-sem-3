@@ -3,6 +3,8 @@
 
 #include <type_traits>
 #include <algorithm>
+#include <regex>
+#include <boost/range/iterator_range.hpp>
 
 namespace http_tools {
 
@@ -38,6 +40,14 @@ namespace http_tools {
     template <class C, class T, typename std::enable_if<!HasFindElemV<C>, int>::type = 0>
     bool in(T&& t, C const& c) {
         return find(c.begin(), c.end(), std::forward<T>(t)) == c.end();
+    }
+
+
+    template <class... Ts>
+    auto sregexRange(std::regex const& r, Ts&&... ts) {
+        auto range = boost::make_iterator_range(std::forward<Ts>(ts)...);
+        auto regexIt = std::sregex_iterator{range.begin(), range.end(), r};
+        return boost::make_iterator_range(regexIt, std::sregex_iterator{});
     }
 }
 
