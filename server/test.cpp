@@ -11,55 +11,60 @@
 #include <boost/format.hpp>
 #include <boost/beast/http.hpp>
 
+#include "./http_error_exceptions.hpp"
+#include "./utilits.hpp"
+
 using namespace std;
 using namespace boost::beast;
 
-template <class K, class V, class C, class K_>
-bool has(std::map<K, V, C> const& map, K_ const& key) {
-    return map.find(key) != map.end();
-}
+using namespace http_tools;
 
-template <class V, class V_>
-bool has(std::set<V> const& set, V_ const& v) {
-    return set.find(v) != set.end();
-}
+// template <class K, class V, class C, class K_>
+// bool has(std::map<K, V, C> const& map, K_ const& key) {
+//     return map.find(key) != map.end();
+// }
 
-bool has(std::string const& str, char c) {
-    return std::find(str.begin(), str.end(), c) != str.end();
-}
+// template <class V, class V_>
+// bool has(std::set<V> const& set, V_ const& v) {
+//     return set.find(v) != set.end();
+// }
 
-boost::format operator""_fmt(char const* cStr, std::size_t size) {
-    return boost::format(string(cStr, size));
-}
+// bool has(std::string const& str, char c) {
+//     return std::find(str.begin(), str.end(), c) != str.end();
+// }
 
-struct Runtime
-    : std::runtime_error
-{
-    Runtime(std::string const& msg)
-        : std::runtime_error(msg)
-    {}
+// boost::format operator""_fmt(char const* cStr, std::size_t size) {
+//     return boost::format(string(cStr, size));
+// }
 
-    Runtime(boost::format const& fmt)
-        : Runtime(fmt.str())
-    {}
+// struct Runtime
+//     : std::runtime_error
+// {
+//     Runtime(std::string const& msg)
+//         : std::runtime_error(msg)
+//     {}
 
-    template <class... Ts>
-    Runtime(boost::format fmt, Ts&&... ts)
-        : Runtime([&]{
-            return (fmt % ... % ts);
-        }())
-    {}
+//     Runtime(boost::format const& fmt)
+//         : Runtime(fmt.str())
+//     {}
 
-    template <class... Ts>
-    Runtime(std::string const& msg, Ts&&... ts)
-        : Runtime(boost::format{msg}, std::forward<Ts>(ts)...)
-    {}
+//     template <class... Ts>
+//     Runtime(boost::format fmt, Ts&&... ts)
+//         : Runtime([&]{
+//             return (fmt % ... % ts);
+//         }())
+//     {}
 
-    void setPrefix(std::string const& prefix) {
-        runtime_error tmp{prefix + what()};
-        *(runtime_error* )this = runtime_error{prefix + what()};
-    }
-};
+//     template <class... Ts>
+//     Runtime(std::string const& msg, Ts&&... ts)
+//         : Runtime(boost::format{msg}, std::forward<Ts>(ts)...)
+//     {}
+
+//     void setPrefix(std::string const& prefix) {
+//         runtime_error tmp{prefix + what()};
+//         *(runtime_error* )this = runtime_error{prefix + what()};
+//     }
+// };
 
 
 struct Endpoint { int i = 90; };
@@ -73,8 +78,8 @@ class Router {
     struct SegmentCompare {
         bool operator()(std::string const& seg1, std::string const& seg2) const {
             return std::less<std::string>{}(
-                seg1[1] == ':' ? ":" : seg1,
-                seg2[1] == ':' ? ":" : seg2
+                seg1[0] == ':' ? ":" : seg1,
+                seg2[0] == ':' ? ":" : seg2
             );
         };
     };
@@ -100,14 +105,14 @@ public:
     MethodMap& route(std::string const& path) {
         validatePath(path);
 
-        if (path.find(':') == -1) {
+        if (in(':', path)) {
             return staticPaths[path];
         }
 
         set<string> params{};
         auto nextNode = [&](auto& tree, string const& segment) {
-            if (segment[1] == ':') {
-                if (has(params, segment)) {
+            if (segment[0] == ':') {
+                if (in(segment, params)) {
                     throw Runtime("parameter \"%s\" repeated", segment);
                 }
 
@@ -123,12 +128,12 @@ public:
             return &tree[segment];
         };
 
-        regex r{R"(/\w+|/:\w+)"};
+        regex r{R"(/(\w+|:\w+))"};
         sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
 
-        auto pNode = nextNode(pathsTree, (*segmentIt)[0]);
+        auto pNode = nextNode(pathsTree, (*segmentIt)[1]);
         while (++segmentIt != end) {
-            pNode = nextNode(*pNode, (*segmentIt)[0]);
+            pNode = nextNode(*pNode, (*segmentIt)[1]);
         }
         return pNode->methodMap;
     } 
@@ -145,7 +150,7 @@ public:
         regex r{R"((/\w+)+)"};
         smatch match{};
         if (not regex_match(path, match, r)) {
-            //err
+            throw BadRequest{"bad path"};
         }
     }
 
@@ -162,39 +167,37 @@ public:
 
             if (it == tree.end()) {
                 if (it = tree.find(":"); it != tree.end()) {
-                    auto name = it->first.substr(2);
-                    auto value = segment.substr(1);
-                    params[name] = value;
+                    auto name = it->first.substr(1);
+                    params[name] = segment;
                 } else {
-                    // err
+                    throw NotFound{"resource \"%s\" in path", segment};
                 }
             }
             return &it->second;
         };
 
-        regex r{R"(/\w+)"};
+        regex r{R"(/(\w+))"};
         sregex_iterator segmentIt{path.begin(), path.end(), r}, end{};
 
-        auto pNode = nextNode(pathsTree, (*segmentIt)[0]);
+        auto pNode = nextNode(pathsTree, (*segmentIt)[1]);
         while (++segmentIt != end) {
-            pNode = nextNode(*pNode, (*segmentIt)[0]);
+            pNode = nextNode(*pNode, (*segmentIt)[1]);
         }
         return {pNode->methodMap, params};
     }
 
     std::pair<Endpoint const&, PathParams> resolve(Method method, std::string const& path) try {
         auto [methodMap, params] = resolve(path);
-        if (auto it = methodMap.find(method); it != methodMap.end()) {
-            return {it->second, params};
-        }
-        //err
-    } catch (exception const& e) {
-
+        return {methodMap.at(method), params};        
+    } catch (out_of_range) {
+        throw MethodNotAllowed{};
     }
 };
 
 #define POST Method::post
 
+
+#include <optional>
 
 int main() {
     Router router{};
@@ -214,11 +217,21 @@ int main() {
         cout << endl;
     };
 
+    auto b = HasFindElemV<std::string>;
+    cout << b << endl << endl;
+
     f(Method::get, "/items");
     f(Method::post, "/items");
     f(Method::get, "/items/173/value");
     f(Method::delete_, "/items/ii/56");
     f(Method::delete_, "/items/ii/90/op/56/34");
+
+    string s = "123";
+    // s.find('1') == s.end();
+
+    auto it = find(s.begin(), s.end(), '1');
+    std::optional oit{it};
+    **oit;
 
 
     int u;    cout << u;

@@ -7,7 +7,9 @@
 struct Runtime
     : std::runtime_error
 {
-    Runtime() noexcept = default;
+    Runtime() noexcept
+        : std::runtime_error("")
+    {}
 
     explicit Runtime(std::string const& msg)
         : std::runtime_error(msg)

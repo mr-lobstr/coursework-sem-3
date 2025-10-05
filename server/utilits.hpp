@@ -14,7 +14,7 @@ namespace http_tools {
     struct HasFindElemS<
         Container,
         std::void_t<decltype(
-            std::declval<Container>().find({}) == std::declval<Container>().end()
+            std::declval<Container>().find({}) != std::declval<Container>().end()
         )>
     >
         : std::true_type
@@ -34,7 +34,7 @@ namespace http_tools {
         return c.find(std::forward<T>(t)) != c.end();
     }
 
-    
+
     template <class C, class T, typename std::enable_if<!HasFindElemV<C>, int>::type = 0>
     bool in(T&& t, C const& c) {
         return find(c.begin(), c.end(), std::forward<T>(t)) == c.end();
