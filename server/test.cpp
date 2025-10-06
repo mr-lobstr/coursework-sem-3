@@ -186,6 +186,103 @@ private:
     Endpoints const& endpoints_;
 };
 
+#define Base std::map<std::string, std::string>
+
+class PathParameters
+    : public Base
+{
+public:
+    PathParameters() = default;
+
+    template <
+        class... Ts,
+        class=std::enable_if_t<std::is_constructible_v<Base, Ts...>>
+    >
+    PathParameters(Ts&&... ts)
+        : Base{std::forward<Ts>(ts)...}
+    {}
+
+    std::string& operator[](std::string const&) = delete;
+    std::string const& operator[](std::string const&) const = delete;
+    
+    std::string& at(std::string&&) = delete;
+    std::string& at(std::string const&) = delete;
+    std::string const& at(std::string&&) const = delete;
+    std::string const& at(std::string const&) const = delete;
+    
+
+    std::string get(std::string const& paramName) const {
+        if (auto it = find(paramName); it != end()) {
+            return it->second;
+        }
+        Runtime(R"(unknown path parameter`s name: "%s")", paramName);
+    }
+
+    template <class T>
+    T get(std::string const& paramName) const {
+        return fromStr<T>(paramName);
+    }
+};
+
+#undef Base
+
+#define Base std::map<std::string, std::string>
+
+class UrlParameters
+    : public Base
+{
+public:
+    UrlParameters() = default;
+
+    UrlParameters(boost::urls::url const& url) {
+        for (auto [name, value, _]: url.encoded_params()) {
+            emplace(name, value);
+        }
+    }
+
+    std::string& operator[](std::string const&) = delete;
+    std::string const& operator[](std::string const&) const = delete;
+    
+    std::string& at(std::string&&) = delete;
+    std::string& at(std::string const&) = delete;
+    std::string const& at(std::string&&) const = delete;
+    std::string const& at(std::string const&) const = delete;
+    
+
+    std::string const& get(std::string const& paramName) const {
+        if (auto it = find(paramName); it != end()) {
+            return it->second;
+        }
+        Runtime(R"(unknown url query parameter`s name: "%s")", paramName);
+    }
+
+    std::string const& get(std::string const& paramName, std::string defualtValue) const {
+        if (auto it = find(paramName); it != end()) {
+            return it->second;
+        }
+        defaultValuesBuff.emplace_back(move(defualtValue));
+        return defaultValuesBuff.back();
+    }
+
+    template <class T>
+    T get(std::string const& paramName) const {
+        return fromStr<T>(paramName);
+    }
+
+    template <class T>
+    T get(std::string const& paramName, T defaultValue) const {
+        if (auto it = find(paramName); it != end()) {
+            return fromStr<T>(it->second);
+        }
+        return defaultValue;
+    }
+
+private:
+    mutable std::vector<std::string> defaultValuesBuff{};
+};
+
+#undef Base
+
 #define BoostReq http::request<http::string_body>
 
 class Request
@@ -200,55 +297,18 @@ public:
     >
     Request(Ts&&... ts)
         : BoostReq{std::forward<Ts>(ts)...}
-    {
-        auto params = url(req.target()).encoded_params();
-        for (auto [name, value, _]: params) {
-            urlParams_[string{name}] = value;
-        }
-    }
+    {}
 
     void pathParams(PathParams& params) {
         pathParams_ = params;
     }
 
-    PathParams& pathParams() noexcept {
+    PathParameters const& pathParams() const noexcept {
         return pathParams_;
     }
 
-    PathParams const& pathParams() const noexcept {
-        return pathParams_;
-    }
-
-    std::string pathParam(std::string const& paramName) const {
-        if (auto it = pathParams_.find(paramName); it != pathParams_.end()) {
-            return it->second;
-        }
-        Runtime(R"(unknown path parameter`s name: "%s")", paramName);
-    }
-
-    template <class T>
-    T pathParam(std::string const& paramName) const {
-        return fromStr<T>(paramName);
-    }
-
-    UrlParams& urlParams() noexcept {
+    UrlParameters const& urlParams() const noexcept {
         return urlParams_;
-    }
-
-    UrlParams const& urlParams() const noexcept {
-        return urlParams_;
-    }
-
-    std::string urlParam(std::string const& paramName) const {
-        if (auto it = urlParams_.find(paramName); it != urlParams_.end()) {
-            return it->second;
-        }
-        Runtime(R"(unknown url query parameter`s name: "%s")", paramName);
-    }
-
-    template <class T>
-    T urlParam(std::string const& paramName) const {
-        return fromStr<T>(paramName);
     }
 
     nlohmann::json jBody() const {
@@ -256,8 +316,8 @@ public:
     }
 
 private:
-    PathParams pathParams_{};
-    UrlParams urlParams_{};
+    PathParameters pathParams_{};
+    UrlParameters urlParams_{};
 };
 
 #undef BoostReq
@@ -265,8 +325,6 @@ private:
 
 #define POST Method::post
 
-
-#include <optional>
 
 int main() try {
     Endpoints endpoints{};
@@ -289,22 +347,11 @@ int main() try {
         cout << endl;
     };
 
-    auto b = HasFindElemV<std::string>;
-    cout << b << endl << endl;
-
     f(Method::get, "/items");
     f(Method::post, "/items");
     f(Method::get, "/items/173/value");
     f(Method::delete_, "/items/ii/56");
     f(Method::delete_, "/items/ii/90/op/56/34");
-
-    string s = "123";
-    // s.find('1') == s.end();
-
-    auto it = find(s.begin(), s.end(), '1');
-    std::optional oit{it};
-    **oit;
-
 
     int u;    cout << u;
 } catch (exception const& e) {

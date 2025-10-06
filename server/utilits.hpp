@@ -54,8 +54,8 @@ namespace http_tools {
 
     template <class T>
     T fromStr(std::string const& str) {
-        T tmp{};
-        auto [ptr, ec] = std::from_chars(str.data(), str.size(), tmp);
+        T value{};
+        auto [ptr, ec] = std::from_chars(str.data(), str.size(), value);
 
         if(ec != std::errc()) {
             throw std::invalid_argument("conversion failed from \"" + str +"\"");
