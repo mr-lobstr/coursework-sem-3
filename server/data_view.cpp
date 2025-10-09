@@ -11,45 +11,6 @@ using namespace std;
 using namespace pqxx;
 using json = nlohmann::json;
 
-
-class Row
-    : public pqxx::row
-{
-public:
-    Row(pqxx::row row_)
-        : row{row_}
-    {
-        for (size_t i = 0; i < size(); ++i) {
-            nameMap_.emplace((*this)[i].name(), i);
-        }
-    }
-
-    std::size_t find(std::string_view columnName) const {
-        if (auto it = nameMap_.find(columnName); it != nameMap_.end()) {
-            return it->second;
-        }
-        return -1;
-    }
-
-    pqxx::row::reference get(std::size_t ind) const {
-        if (ind >= size() or ind == -1) {
-            throw std::out_of_range{"index"};
-        }
-        return (*this)[ind];
-    }
-
-    pqxx::row::reference get(std::string_view columnName) const {
-        if (auto ind = find(columnName); ind != -1 ) {
-            return get(ind);
-        }
-        throw Runtime(R"(unknown column name: "%s")", columnName);
-    }
-
-private:
-    std::map<std::string_view, std::size_t> nameMap_{};
-};
-
-
 enum SqlTypes {
     Bool = 16,
     Int2 = 21,
@@ -92,23 +53,240 @@ json toJson(pqxx::field const& f) try {
 }
 
 
-void to_json(nlohmann::json& j, pqxx::field const& f) {
-    j = toJson(f);
+void paramsAppend(params& ps, field const& f) try {
+    if (f.is_null()) {
+        ps.append(nullptr);
+    }
+
+    switch (f.type()) {
+    case Bool:
+        ps.append(f.as<bool>());
+
+    case Int2:
+    case Int4:
+    case Int8:
+    ps.append(f.as<int64_t>());
+
+    case Float4:
+    case Float8:
+        ps.append(f.as<long double>());
+    
+    case Json:
+    case JsonB:
+        return ps.append(f.c_str());
+    
+    default:
+        ps.append(f.c_str());
+    }
+} catch (conversion_error const&) {
+    ps.append(f.c_str());
+}
+
+void paramsAppend(params& ps, json const& j) try {
+    if (j.is_null()) {
+        ps.append(nullptr);
+    } else if (j.is_boolean()) {
+        ps.append(j.get<bool>());
+    } else if (j.is_number_integer()) {
+        ps.append(j.get<int64_t>());
+    } else if (j.is_number_unsigned()) {
+        ps.append(j.get<uint64_t>());
+    } else if (j.is_number_float()) {
+        ps.append(j.get<long double>());
+    } else if (j.is_string()) {
+        ps.append(j.get<string>());
+    }
+} catch (json::type_error const&) {
+    ps.append(nullptr);
 }
 
 
+struct UnknownField
+    : public Runtime
+{
+    explicit UnknownField(std::string_view sourceType, std::string_view fieldName)
+        : Runtime{R"(unknown source (%s) field: "%s")", sourceType, fieldName}
+    {}
+};
+
+class JsonSource {
+    using Json = nlohmann::json;
+
+public:
+    JsonSource() noexcept = default;
+
+    template <
+        class... Ts,
+        typename=std::enable_if_t<std::is_constructible_v<Json, Ts...>>
+    >
+    JsonSource(Ts&&... ts)
+        : j(std::forward<Ts>(ts)...)
+    {
+        if (not j.is_object()) {
+            throw Runtime(R"(JSON contains %s, not the object)", j.type_name());
+        }
+    }
+
+    template <class T>
+    T get(std::string_view field) const try {
+        return rawGet(field).get<T>();
+    } catch (nlohmann::json::type_error const& e) {
+        throw Runtime(Runtime(R"(source field "%s": %s)", field, e.what()));
+    }
+
+    template <class T>
+    T get(std::string_view field, T default_) const try {
+        return get<T>(field);
+    } catch (UnknownField const&) {
+        return default_;
+    }
+
+    Json const& rawGet(std::string_view field) const {
+        if (auto it = j.find(field); it != j.end()) {
+            return *it;
+        }
+        throw UnknownField("JSON", field);
+    }
+
+    using NamesParams = std::pair<std::vector<std::string>, pqxx::params>;
+
+    NamesParams toNamesParams() const {
+        vector<string> names{};
+        params params{};
+
+        for (auto item : j.items()) {
+            names.emplace_back(item.key());
+            paramsAppend(params, item.value());
+        }
+        return {names, params};
+    }
+
+    pqxx::params tryToParams(std::vector<std::string> const& names) const {
+        pqxx::params params{};
+
+        for (auto const& name : names) {
+            paramsAppend(params, rawGet(name));
+        }
+        return params;
+    }
+
+    pqxx::params toParams(std::vector<std::string> const& names) const {
+        pqxx::params params{};
+
+        for (auto const& name : names) {
+            try {
+                paramsAppend(params, rawGet(name));
+            } catch (UnknownField const&) {
+                params.append(nullptr);
+            }
+        }
+        return params;
+    }
+
+private:
+    nlohmann::json j{};
+};
+
+class RowSource {
+public:
+    RowSource() noexcept = default;
+
+    RowSource(pqxx::row row)
+        : row_{row}
+    {
+        for (size_t i = 0; i < row_.size(); ++i) {
+            nameMap_.emplace(row_[i].name(), i);
+        }
+    }
+
+    template <class T>
+    T get(std::string_view field) const try {
+        return rawGet(field).as<T>();
+    } catch (pqxx::conversion_error const& e) {
+        throw Runtime(R"(source field "%s": %s)", field, e.what());
+    }
+
+    template <class T>
+    T get(std::string_view field, T default_) const try {
+        return get<T>(field);
+    } catch (UnknownField const&) {
+       return default_;
+    }
+
+    pqxx::row::reference rawGet(std::string_view columnName) const {
+        if (auto ind = find(columnName); ind != -1 ) {
+            return row_[ind];
+        }
+        throw UnknownField{"Row", columnName};
+    }
+
+    nlohmann::json toJson() const {
+        json j{};
+
+        for (auto const& field : row_) {
+            j[field.name()] = ::toJson(field);
+        }
+        return j;
+    }
+
+    using NamesParams = std::pair<std::vector<std::string>, pqxx::params>;
+
+    NamesParams toNamesParams() const {
+        vector<string> names{};
+        params params{};
+
+        for (auto const& field : row_) {
+            names.emplace_back(field.name());
+            paramsAppend(params, field);
+        }
+        return {names, params};
+    }
+
+    pqxx::params tryToParams(std::vector<std::string> const& names) const {
+        params params{};
+
+        for (auto const& name : names) {
+            paramsAppend(params, rawGet(name));
+        }
+        return params;
+    }
+
+    pqxx::params toParams(std::vector<std::string> const& names) const {
+        params params{};
+
+        for (auto const& name : names) {
+            if (auto ind = find(name); ind != -1 ) {
+                paramsAppend(params, row_[ind]);
+            } else {
+                params.append(nullptr);
+            }
+        }
+        return params;
+    }
+
+private:
+    std::size_t find(std::string_view columnName) const {
+        if (auto it = nameMap_.find(columnName); it != nameMap_.end()) {
+            return it->second;
+        }
+        return -1;
+    }
+
+private:
+    pqxx::row row_{};
+    std::map<std::string_view, std::size_t> nameMap_{};
+};
+
 class EntitySource {
     using Source = std::variant<
-        nlohmann::json,
-        Row
+        JsonSource,
+        RowSource
     >;
 
     enum SourceTypes {
         JSON,
         ROW
     };
-
-    template <SourceTypes> struct Me;
 
 public:
     template <
@@ -117,13 +295,7 @@ public:
     >
     EntitySource(Ts&&... ts) 
         : source_{std::forward<Ts>(ts)...}
-    {
-        if (isJson()) {
-            if (not me<json>().is_object()) {
-                throw Runtime(R"(JSON contains %s, not the object)", me<json>().type_name());
-            }
-        }
-    }
+    {}
 
     bool isJson() const noexcept {
         return source_.index() == JSON;
@@ -134,12 +306,7 @@ public:
     }
 
     nlohmann::json toJson() const {
-        json j{};
-
-        for (auto const& field : me<Row>()) {
-            j[field.name()] = ::toJson(field);
-        }
-        return j;
+        return me<RowSource>().toJson();
     }
 
     void convertToJson() {
@@ -149,102 +316,111 @@ public:
     }
 
     nlohmann::json const& jsonGet(std::string_view field) const {
-        assertJson();
-
-        if (auto it = me<json>().find(field); it != me<json>().end()) {
-            return *it;
-        }
-        throw Runtime(R"(unknown field name: "%s")", field);
+        return me<JsonSource>().rawGet(field);
     }
 
     pqxx::row::reference rowGet(std::string_view field) const {
-        assertRow();
-        return me<Row>().get(field);
-    }
-
-private:
-    void assertJson() const {
-        if (not isJson()) {
-            throw Runtime("source type isn`t json");
-        }
-    }
-
-    void assertRow() const {
-        if (not isRow()) {
-            throw Runtime("source type isn`t Row");
-        }
-    }
-
-public:
-    template <class T>
-    T get(std::string_view field) const try {
-        if (isJson()) {
-            return jsonGet<T>(field);
-        } else {
-            return rowGet<T>(field);
-        }
-    } catch(exception const& e) {
-        throw Runtime("in EntitySource::get: %s", e.what());
+        return me<RowSource>().rawGet(field);
     }
 
     template <class T>
-    T get(std::string_view field, T default_) const try {
+    T get(std::string_view field) const {
         if (isJson()) {
-            return jsonGet<T>(field, default_);
+            return me<JsonSource>().get<T>(field);
         } else {
-            return rowGet<T>(field, default_);
+            return me<RowSource>().get<T>(field);
         }
-    } catch(exception const& e) {
-        throw Runtime("in EntitySource::get(field, default): %s", e.what());
+    }
+
+    template <class T>
+    T get(std::string_view field, T default_) const {
+        if (isJson()) {
+            return me<JsonSource>().get<T>(field, default_);
+        } else {
+            return me<RowSource>().get<T>(field, default_);
+        }
+    }
+
+    using NamesParams = std::pair<std::vector<std::string>, pqxx::params>;
+
+    NamesParams toNamesParams() const {
+        if (isJson()) {
+            return me<JsonSource>().toNamesParams();
+        } else {
+            return me<RowSource>().toNamesParams();
+        }
+    }
+
+    pqxx::params tryToParams(std::vector<std::string> const& names) const {
+        if (isJson()) {
+            return me<JsonSource>().tryToParams(names);
+        } else {
+            return me<RowSource>().tryToParams(names);
+        }
+    }
+
+    pqxx::params toParams(std::vector<std::string> const& names) const {
+        if (isJson()) {
+            return me<JsonSource>().toParams(names);
+        } else {
+            return me<RowSource>().toParams(names);
+        }
     }
 
 private:
     template <class SType>
-    SType& me() {
+    SType& me() try {
         return std::get<SType>(source_);
+    } catch(std::bad_variant_access const&) {
+        throw Runtime{
+            "source type isn`t %s",
+            isJson() ? "JSON" : "Row"
+        };
     }
 
     template <class SType>
-    SType const& me() const {
+    SType const& me() const try {
         return std::get<SType>(source_);
-    }
-
-    template <class T>
-    T jsonGet(std::string_view field) const try {
-        return jsonGet(field).get<T>();
-    } catch (nlohmann::json::type_error const&) {
-        throw Runtime(R"(type error, field: "%s")", field);
-    }
-
-    template <class T>
-    T rowGet(std::string_view field) const try {
-        return rowGet(field).as<T>();
-    } catch (pqxx::conversion_error const&) {
-        throw Runtime(R"(type error, field: "%s")", field);
-    }
-
-    template <class T>
-    T jsonGet(std::string_view field, T default_) const try {
-        return jsonGet<T>(field);
-    } catch (std::runtime_error const&) {
-        return default_;
-    }
-
-    template <class T>
-    T rowGet(std::string_view field, T default_) const try {
-        return rowGet<T>(field);
-    } catch (std::runtime_error const&) {
-       return default_;
+    } catch(std::bad_variant_access const&) {
+        throw Runtime{
+            "source type isn`t %s",
+            isJson() ? "JSON" : "Row"
+        };
     }
 
 private:
     Source source_{};
 };
 
+#include <regex>
+#include "./format_literal.hpp"
+using namespace http_tools;
+
+void validateColName(std::string const& colName) {
+    auto simpleName = R"([A-Za-z_]\w*)";
+    auto inBrackets = R"(\"([^"]|"")*\")";
+    regex r{("^(%s|%s)$"_fmt % simpleName % inBrackets).str()};
+
+    if (not regex_match(colName, r)) {
+        Runtime("unvalid column name: %s", colName);
+    }
+}
+
+std::string concatColNames(std::vector<std::string> const& colNames) {
+    string res{};
+
+    for (auto& colName : colNames) {
+        validateColName(colName);
+        res += colName + ",";
+    }
+
+    res.pop_back();
+    return res;
+}
 
 int main() {
     auto j = json::parse(
-        R"({"name": "misha","surname": "rakov","age":20,"is_student":true,"avg_score":4.5,"null": null})"
+        R"({"name": "M","surname": "R","age":20,"is_student":true,"login":"lobstr3","res": "Ahiiweviv"})"
     );
 
     EntitySource es{j};
@@ -253,7 +429,7 @@ int main() {
         << es.get<int>("age") << endl
         << es.get<double>("uu", 98.7);
 
-    pqxx::connection conn{"host=localhost port=5432 dbname=test user=postgres password=root"};
+    pqxx::connection conn("host=localhost port=5432 dbname=test user=postgres password=root");
     pqxx::work tx{conn};
 
     auto res = tx.exec(
@@ -273,5 +449,22 @@ int main() {
         << e2.get<double>("uu", 98.7) << endl;
 
     cout << e2.toJson().dump(4);
+    auto [names, params] = es.toNamesParams();
 
+    auto query = "INSERT INTO Test(%s) VALUES($1, $2, $3, $4, $5, $6) RETURNING id;"_fmt % concatColNames(names);
+    
+    auto p2 = es.toParams({"name", "surname"});
+    auto q2 = "UPDATE test SET name=$1, surname=$2 WHERE id = 6;"_fmt;
+
+    auto p3 = es.toParams({"one", "two"});
+    auto q3 = "INSERT INTO test2 (%s) VALUES($1, $2);"_fmt % concatColNames({"one", "two"});
+
+    tx.exec_params(q3.str(), p3);
+    
+    // cout << tx.exec_params1(query.str(), params).begin().as<int>() << endl;
+    // es.jsonToParams({"rakov"});
+    // es.tryJsonToParams({"rakov"});
+    tx.commit();
+
+    
 }
