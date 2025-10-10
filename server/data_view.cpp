@@ -100,6 +100,7 @@ void paramsAppend(params& ps, json const& j) try {
     ps.append(nullptr);
 }
 
+using ColumnsNames = std::vector<std::string>;
 
 struct UnknownField
     : public Runtime
@@ -148,10 +149,10 @@ public:
         throw UnknownField("JSON", field);
     }
 
-    using NamesParams = std::pair<std::vector<std::string>, pqxx::params>;
+    using ColNamesAndParams = std::pair<ColumnsNames, pqxx::params>;
 
-    NamesParams toNamesParams() const {
-        vector<string> names{};
+    std::pair<ColumnsNames, pqxx::params> toNamesParams() const {
+        ColumnsNames names{};
         params params{};
 
         for (auto item : j.items()) {
@@ -161,7 +162,7 @@ public:
         return {names, params};
     }
 
-    pqxx::params tryToParams(std::vector<std::string> const& names) const {
+    pqxx::params tryToParams(ColumnsNames const& names) const {
         pqxx::params params{};
 
         for (auto const& name : names) {
@@ -170,7 +171,7 @@ public:
         return params;
     }
 
-    pqxx::params toParams(std::vector<std::string> const& names) const {
+    pqxx::params toParams(ColumnsNames const& names) const {
         pqxx::params params{};
 
         for (auto const& name : names) {
@@ -229,10 +230,10 @@ public:
         return j;
     }
 
-    using NamesParams = std::pair<std::vector<std::string>, pqxx::params>;
+    using ColNamesAndParams = std::pair<ColumnsNames, pqxx::params>;
 
-    NamesParams toNamesParams() const {
-        vector<string> names{};
+    ColNamesAndParams toNamesParams() const {
+        ColumnsNames names{};
         params params{};
 
         for (auto const& field : row_) {
@@ -242,7 +243,7 @@ public:
         return {names, params};
     }
 
-    pqxx::params tryToParams(std::vector<std::string> const& names) const {
+    pqxx::params tryToParams(ColumnsNames const& names) const {
         params params{};
 
         for (auto const& name : names) {
@@ -251,7 +252,7 @@ public:
         return params;
     }
 
-    pqxx::params toParams(std::vector<std::string> const& names) const {
+    pqxx::params toParams(ColumnsNames const& names) const {
         params params{};
 
         for (auto const& name : names) {
@@ -341,9 +342,9 @@ public:
         }
     }
 
-    using NamesParams = std::pair<std::vector<std::string>, pqxx::params>;
+    using ColNamesAndParams = std::pair<ColumnsNames, pqxx::params>;
 
-    NamesParams toNamesParams() const {
+    ColNamesAndParams toNamesParams() const {
         if (isJson()) {
             return me<JsonSource>().toNamesParams();
         } else {
@@ -351,7 +352,7 @@ public:
         }
     }
 
-    pqxx::params tryToParams(std::vector<std::string> const& names) const {
+    pqxx::params tryToParams(ColumnsNames const& names) const {
         if (isJson()) {
             return me<JsonSource>().tryToParams(names);
         } else {
@@ -359,7 +360,7 @@ public:
         }
     }
 
-    pqxx::params toParams(std::vector<std::string> const& names) const {
+    pqxx::params toParams(ColumnsNames const& names) const {
         if (isJson()) {
             return me<JsonSource>().toParams(names);
         } else {
@@ -396,27 +397,243 @@ private:
 #include "./format_literal.hpp"
 using namespace http_tools;
 
-void validateColName(std::string const& colName) {
-    auto simpleName = R"([A-Za-z_]\w*)";
-    auto inBrackets = R"(\"([^"]|"")*\")";
-    regex r{("^(%s|%s)$"_fmt % simpleName % inBrackets).str()};
+void validateColumnName(std::string const& colName) {
+    static auto simpleName = R"([A-Za-z_]\w*)";
+    static auto inBrackets = R"(\"([^"]|"")*\")";
+    static regex r{("^(%s|%s)$"_fmt % simpleName % inBrackets).str()};
 
     if (not regex_match(colName, r)) {
         Runtime("unvalid column name: %s", colName);
     }
 }
 
-std::string concatColNames(std::vector<std::string> const& colNames) {
+std::string columnsList(ColumnsNames const& colNames) {
     string res{};
 
     for (auto& colName : colNames) {
-        validateColName(colName);
+        validateColumnName(colName);
         res += colName + ",";
     }
 
     res.pop_back();
     return res;
 }
+
+std::string placeholdersList(size_t cnt) {
+    string ret{};
+    for (size_t i = 0; i < cnt; ++i) {
+        ret += "$" + to_string(i+1) + ",";
+    }
+    ret.pop_back();
+    return ret;
+}
+
+std::string columnsSettersList(ColumnsNames const& colNames) {
+    string ret{};
+    for (size_t i = 0; i < colNames.size(); ++i) {
+        ret += colNames[i] + "=$" + to_string(i+1) + ",";
+    }
+    ret.pop_back();
+    return ret;
+}
+
+auto querySelect_(std::string_view const& tableName, std::string_view where) {
+    return "SELECT %s FROM %s WHERE %s;"_fmt % tableName % where;
+}
+
+using Transaction = pqxx::work;
+
+class Entity {
+public:
+    struct Metadata {
+        std::string name{};
+        std::string tableName{};
+
+        std::string primeryKey = "id";
+        std::string procedureNameDelCascade{};
+
+        ColumnsNames insertedColumns{};
+        ColumnsNames updatedColumns{};     
+    };
+
+public:
+    Entity() noexcept = default;
+
+    template <
+        class... Ts,
+        typename=std::enable_if_t<std::is_constructible_v<EntitySource, Ts...>>
+    >
+    Entity(Ts&&... ts) 
+        : source_{std::forward<Ts>(ts)...}
+    {}
+
+protected:
+    static
+    std::string querySelect(Metadata const& md) {
+        return (
+            "SELECT * FROM %s"_fmt
+            % md.tableName
+        ).str();
+    }
+
+    static
+    std::string querySelect(Metadata const& md, std::string_view where) {
+        return (
+            "%s WHERE %s"_fmt
+            % querySelect(md)
+            % where
+        ).str();
+    }
+
+    static
+    std::string querySelect(Metadata const& md, ColumnsNames const& colNames) {
+        return (
+            "SELECT %s FROM %s"_fmt
+            % columnsList(colNames)
+            % md.tableName
+        ).str();
+    }
+
+    static
+    std::string querySelect(Metadata const& md, ColumnsNames const& colNames, std::string_view where) {
+        return (
+            "%s WHERE %s"_fmt
+            % querySelect(md, colNames)
+            % where
+        ).str();
+    }
+
+    static
+    std::string queryInsert(Metadata const& md, ColumnsNames const& colNames) {
+        return (
+            "INSERT INTO %s(%s) VALUES(%s) RETURNING %s"_fmt
+            % md.tableName
+            % columnsList(colNames)
+            % placeholdersList(colNames.size())
+            % md.primeryKey
+        ).str();
+    }
+
+    static
+    std::string queryInsert(Metadata const& md) {
+        return queryInsert(md, md.insertedColumns);
+    }
+
+    static
+    std::string queryUpdate(Metadata const& md, ColumnsNames const& colNames) {
+        return (
+            "UPDATE %s SET %s"_fmt
+            % md.tableName
+            % columnsSettersList(colNames)
+        ).str();
+    }
+
+    static
+    std::string queryUpdate(Metadata const& md) {
+        return queryUpdate(md, md.updatedColumns);
+    }
+
+    static
+    std::string queryUpdate(Metadata const& md, ColumnsNames const& colNames, std::string_view where) {
+        return (
+            "%s WHERE %s"_fmt
+            % queryUpdate(md, colNames)
+            % where
+        ).str();
+    }
+
+    static
+    std::string queryUpdate(Metadata const& md, std::string_view where) {
+        return queryUpdate(md, md.updatedColumns, where);
+    }
+
+    static
+    std::string queryDelete(Metadata const& md) {
+        return (
+            "DELETE FROM %s"_fmt
+            % md.tableName
+        ).str();
+    }
+
+    static
+    std::string queryDelete(Metadata const& md, std::string_view where) {
+        return (
+            "%s WHERE %s"_fmt
+            % queryDelete(md)
+            % where
+        ).str();
+    }
+
+    static
+    std::string queryDeleteCascade(Metadata const& md, std::string_view where) {
+        return (
+            "DO $$ "
+            "   DECLARE r RECORD; "
+            "BEGIN "
+            "   FOR R IN %s LOOP "
+            "       CALL %s;"
+            "   END LOOP;"
+            "END "
+            "$$;"_fmt
+            % querySelect(md, {"id"}, where)
+            % md.procedureNameDelCascade
+        ).str();
+    }
+
+    static
+    std::string queryName(Metadata const& md, std::string_view queryName) {
+        return ("%s_%s"_fmt % md.name % queryName).str();
+    }
+
+    static
+    void prepareGedById(pqxx::connection& conn, Metadata const& md) {
+        conn.prepare(queryName(md, "get_by_id"), querySelect(md, "id = $1"));
+    }
+
+    static
+    void prepareGetAll(pqxx::connection& conn, Metadata const& md) {
+        conn.prepare(queryName(md, "get_all"), querySelect(md));
+    }
+
+    static
+    void prepareInsert(pqxx::connection& conn, Metadata const& md) {
+        conn.prepare(queryName(md, "insert"), queryInsert(md));
+    }
+
+    static
+    void prepareUpdate(pqxx::connection& conn, Metadata const& md) {
+        conn.prepare(queryName(md, "update"), queryUpdate(md, "id = $1"));
+    }
+
+    static
+    void prepareDelete(pqxx::connection& conn, Metadata const& md) {
+        conn.prepare(queryName(md, "delete"), queryDelete(md, "id = $1"));
+    }
+
+    static
+    void prepareDeleteCascade(pqxx::connection& conn, Metadata const& md) {
+        conn.prepare(queryName(md, "delete_cascade"), queryDeleteCascade(md, "id = $1"));
+    }
+
+    static
+    void registerQueries(pqxx::connection& conn, Metadata const& md) {
+        prepareGedById(conn, md);
+        prepareGetAll(conn, md);
+        prepareInsert(conn, md);
+        prepareUpdate(conn, md);
+        prepareDelete(conn, md);
+        
+        if (not md.procedureNameDelCascade.empty()) {
+            prepareDeleteCascade(conn, md);
+        }
+    }
+
+public:
+    
+
+protected:
+    EntitySource source_{};
+};
 
 int main() {
     auto j = json::parse(
@@ -451,13 +668,13 @@ int main() {
     cout << e2.toJson().dump(4);
     auto [names, params] = es.toNamesParams();
 
-    auto query = "INSERT INTO Test(%s) VALUES($1, $2, $3, $4, $5, $6) RETURNING id;"_fmt % concatColNames(names);
+    auto query = "INSERT INTO Test(%s) VALUES($1, $2, $3, $4, $5, $6) RETURNING id;"_fmt % columnsList(names);
     
     auto p2 = es.toParams({"name", "surname"});
     auto q2 = "UPDATE test SET name=$1, surname=$2 WHERE id = 6;"_fmt;
 
     auto p3 = es.toParams({"one", "two"});
-    auto q3 = "INSERT INTO test2 (%s) VALUES($1, $2);"_fmt % concatColNames({"one", "two"});
+    auto q3 = "INSERT INTO test2 (%s) VALUES($1, $2);"_fmt % columnsList({"one", "two"});
 
     tx.exec_params(q3.str(), p3);
     
