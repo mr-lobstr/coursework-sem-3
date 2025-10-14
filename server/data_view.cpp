@@ -5,7 +5,7 @@
 #include <map>
 #include <pqxx/pqxx>
 #include <nlohmann/json.hpp>
-#include "./my_runtime_exception.hpp"
+#include "./runtime_exception.hpp"
 
 using namespace std;
 using namespace pqxx;
@@ -106,21 +106,21 @@ struct UnknownField
     : public Runtime
 {
     explicit UnknownField(std::string_view sourceType, std::string_view fieldName)
-        : Runtime{R"(unknown source (%s) field: "%s")", sourceType, fieldName}
+        : Runtime{R"(unknown field in object data (%s): "%s")", sourceType, fieldName}
     {}
 };
 
-class JsonSource {
+class DataAsJson {
     using Json = nlohmann::json;
 
 public:
-    JsonSource() noexcept = default;
+    DataAsJson() noexcept = default;
 
     template <
         class... Ts,
         typename=std::enable_if_t<std::is_constructible_v<Json, Ts...>>
     >
-    JsonSource(Ts&&... ts)
+    DataAsJson(Ts&&... ts)
         : j(std::forward<Ts>(ts)...)
     {
         if (not j.is_object()) {
@@ -188,11 +188,11 @@ private:
     nlohmann::json j{};
 };
 
-class RowSource {
+class DataAsRow {
 public:
-    RowSource() noexcept = default;
+    DataAsRow() noexcept = default;
 
-    RowSource(pqxx::row row)
+    DataAsRow(pqxx::row row)
         : row_{row}
     {
         for (size_t i = 0; i < row_.size(); ++i) {
@@ -278,10 +278,10 @@ private:
     std::map<std::string_view, std::size_t> nameMap_{};
 };
 
-class EntitySource {
-    using Source = std::variant<
-        JsonSource,
-        RowSource
+class DataView {
+    using Data = std::variant<
+        DataAsJson,
+        DataAsRow
     >;
 
     enum SourceTypes {
@@ -292,53 +292,53 @@ class EntitySource {
 public:
     template <
         class... Ts,
-        typename=std::enable_if_t<std::is_constructible_v<Source, Ts...>>
+        typename=std::enable_if_t<std::is_constructible_v<Data, Ts...>>
     >
-    EntitySource(Ts&&... ts) 
-        : source_{std::forward<Ts>(ts)...}
+    DataView(Ts&&... ts) 
+        : data_{std::forward<Ts>(ts)...}
     {}
 
     bool isJson() const noexcept {
-        return source_.index() == JSON;
+        return data_.index() == JSON;
     }
 
     bool isRow() const noexcept {
-        return source_.index() == ROW;
+        return data_.index() == ROW;
     }
 
     nlohmann::json toJson() const {
-        return me<RowSource>().toJson();
+        return me<DataAsRow>().toJson();
     }
 
     void convertToJson() {
         if (not isJson()) {
-            source_ = toJson();
+            data_ = toJson();
         }
     }
 
     nlohmann::json const& jsonGet(std::string_view field) const {
-        return me<JsonSource>().rawGet(field);
+        return me<DataAsJson>().rawGet(field);
     }
 
     pqxx::row::reference rowGet(std::string_view field) const {
-        return me<RowSource>().rawGet(field);
+        return me<DataAsRow>().rawGet(field);
     }
 
     template <class T>
     T get(std::string_view field) const {
         if (isJson()) {
-            return me<JsonSource>().get<T>(field);
+            return me<DataAsJson>().get<T>(field);
         } else {
-            return me<RowSource>().get<T>(field);
+            return me<DataAsRow>().get<T>(field);
         }
     }
 
     template <class T>
     T get(std::string_view field, T default_) const {
         if (isJson()) {
-            return me<JsonSource>().get<T>(field, default_);
+            return me<DataAsJson>().get<T>(field, default_);
         } else {
-            return me<RowSource>().get<T>(field, default_);
+            return me<DataAsRow>().get<T>(field, default_);
         }
     }
 
@@ -346,51 +346,51 @@ public:
 
     ColNamesAndParams toNamesParams() const {
         if (isJson()) {
-            return me<JsonSource>().toNamesParams();
+            return me<DataAsJson>().toNamesParams();
         } else {
-            return me<RowSource>().toNamesParams();
+            return me<DataAsRow>().toNamesParams();
         }
     }
 
     pqxx::params tryToParams(ColumnsNames const& names) const {
         if (isJson()) {
-            return me<JsonSource>().tryToParams(names);
+            return me<DataAsJson>().tryToParams(names);
         } else {
-            return me<RowSource>().tryToParams(names);
+            return me<DataAsRow>().tryToParams(names);
         }
     }
 
     pqxx::params toParams(ColumnsNames const& names) const {
         if (isJson()) {
-            return me<JsonSource>().toParams(names);
+            return me<DataAsJson>().toParams(names);
         } else {
-            return me<RowSource>().toParams(names);
+            return me<DataAsRow>().toParams(names);
         }
     }
 
 private:
     template <class SType>
     SType& me() try {
-        return std::get<SType>(source_);
+        return std::get<SType>(data_);
     } catch(std::bad_variant_access const&) {
         throw Runtime{
-            "source type isn`t %s",
+            "data type isn`t %s",
             isJson() ? "JSON" : "Row"
         };
     }
 
     template <class SType>
     SType const& me() const try {
-        return std::get<SType>(source_);
+        return std::get<SType>(data_);
     } catch(std::bad_variant_access const&) {
         throw Runtime{
-            "source type isn`t %s",
+            "data type isn`t %s",
             isJson() ? "JSON" : "Row"
         };
     }
 
 private:
-    Source source_{};
+    Data data_{};
 };
 
 #include <regex>
@@ -411,6 +411,18 @@ std::string columnsList(ColumnsNames const& colNames) {
     string res{};
 
     for (auto& colName : colNames) {
+        validateColumnName(colName);
+        res += colName + ",";
+    }
+
+    res.pop_back();
+    return res;
+}
+
+std::string columnsList(std::initializer_list<std::string> const& initList) {
+    string res{};
+
+    for (auto& colName : initList) {
         validateColumnName(colName);
         res += colName + ",";
     }
@@ -441,8 +453,288 @@ auto querySelect_(std::string_view const& tableName, std::string_view where) {
     return "SELECT %s FROM %s WHERE %s;"_fmt % tableName % where;
 }
 
-using Transaction = pqxx::work;
 
+class QueryPart {
+public:
+    QueryPart() noexcept = default;
+
+    explicit
+    QueryPart(std::string_view query)
+        : query_{query}
+    {
+        query_.push_back(';');
+    }
+
+    explicit
+    QueryPart(boost::format query)
+        : QueryPart{query.str()}
+    {}
+
+protected:
+    explicit
+    QueryPart(pqxx::work& work)
+        : pWork{&work}
+    {}
+
+public:
+    operator std::string() && {
+        return query_;
+    }
+
+    operator std::string_view() const & {
+        return query_;
+    }
+
+    std::string_view popSemicolon() const & {
+        string_view query{*this};
+        query.remove_suffix(1);
+        return query;
+    }
+
+    std::string popSemicolon() && {
+        string query{*this};
+        query.pop_back();
+        return query;
+    }
+
+    template <class... Ts>
+    pqxx::result operator()(Ts&&... ts) {
+        return work().exec_params(query_, std::forward<Ts>(ts)...);
+    }
+
+    template <class... Ts>
+    pqxx::result::reference exec1(Ts&&... ts) {
+        return work().exec_params1(query_, std::forward<Ts>(ts)...);
+    }
+
+    pqxx::result operator()(pqxx::params params) {
+        return work().exec_params(query_, params);
+    }
+
+    pqxx::result::reference exec1(pqxx::params params) {
+        return work().exec_params1(query_, params);
+    }
+
+protected:
+    void addPrefix(QueryPart const& prefix) {
+        auto _ = prefix.query_.size();
+        auto preQuery = prefix.query_;
+
+        if (not preQuery.empty()) {
+            query_.reserve(query_.size() + preQuery.size() + 1);
+            query_.insert(query_.begin(), preQuery.begin(), preQuery.end());
+            query_[preQuery.size()-1] = ' ';
+        }
+
+        pWork = prefix.pWork;
+    }
+
+    template <class Q, class... Ts>
+    Q addPrefix(Ts&&... ts) const{
+        Q q{std::forward<Ts>(ts)...};
+        q.addPrefix(*this);
+        return q;
+    }
+
+private:
+    pqxx::work& work() {
+        if (pWork) {
+            return *pWork;
+        }
+        Runtime(R"(for query "%s", transaction object is not specified)", query_);
+    }
+
+private:
+    std::string query_{};
+    pqxx::work* pWork{nullptr};
+};
+
+#define NEXT_TOKEN(class_, method)                          \
+    template <class... Ts>                                  \
+    class_ method(Ts&&... ts) const {                       \
+        return addPrefix<class_>(std::forward<Ts>(ts)...);  \
+    }                                                       \
+
+struct Where: public QueryPart {
+    explicit
+    Where(std::string_view where)
+        : QueryPart{"WHERE %s"_fmt % where}
+    {}
+
+    Where(boost::format where)
+        : Where{where.str()}
+    {}
+
+    template <class... Ts>
+    Where(boost::format fmt, Ts&&... ts)
+        : Where{ (fmt % ... % ts) }
+    {}
+
+    template <class... Ts>
+    Where(std::string_view fmt, Ts&&... ts)
+        : Where{
+            boost::format{std::string{fmt}},
+            std::forward<Ts>(ts)...
+        }
+    {}
+};
+
+struct From: public QueryPart {
+    explicit
+    From(std::string_view tableName)
+        : QueryPart{"FROM %s"_fmt % tableName}
+    {}
+
+    NEXT_TOKEN(Where, where)
+};
+
+struct Select: public QueryPart {
+    Select()
+        : QueryPart {"SELECT *"}
+    {}
+
+    explicit
+    Select(std::initializer_list<std::string> initList)
+        : QueryPart {
+            "SELECT %s"_fmt
+            % columnsList(initList)
+        }
+    {}
+
+    explicit
+    Select(ColumnsNames const& colNames)
+        : QueryPart {
+            "SELECT %s"_fmt
+            % columnsList(colNames)
+        }
+    {}
+
+    NEXT_TOKEN(From, from)
+};
+
+struct Returning: public QueryPart {
+    explicit
+    Returning(std::string_view returnColumn)
+        : QueryPart {
+            "RETURNING %s"_fmt
+            % returnColumn
+        }
+    {}
+};
+
+struct Values: public QueryPart {
+    explicit
+    Values(ColumnsNames const& colNames)
+        : QueryPart {
+            "(%s) VALUES(%s)"_fmt
+            % columnsList(colNames)
+            % placeholdersList(colNames.size())
+        }
+    {}
+
+    NEXT_TOKEN(Returning, returning)
+};
+
+struct Insert: public QueryPart {
+    explicit
+    Insert(std::string_view tableName)
+        : QueryPart {
+            "INSERT INTO %s"_fmt
+            % tableName
+        }
+    {}
+
+    NEXT_TOKEN(Values, values)
+};
+
+struct Set: public QueryPart {
+    explicit
+    Set(std::initializer_list<std::string> initList)
+        : QueryPart {
+            "SET %s"_fmt
+            % columnsSettersList(initList)
+        }
+    {}
+
+    explicit
+    Set(ColumnsNames const& colNames)
+        : QueryPart {
+            "SET %s"_fmt
+            % columnsSettersList(colNames)
+        }
+    {}
+
+    NEXT_TOKEN(Where, where)
+};
+
+struct Update: public QueryPart {
+    explicit
+    Update(std::string_view tableName)
+        : QueryPart {
+            "UPDATE %s"_fmt
+            % tableName
+        }
+    {}
+
+    NEXT_TOKEN(Set, set)
+};
+
+struct Delete: public QueryPart {
+    explicit
+    Delete(std::string_view tableName)
+        : QueryPart {
+            "DELETE FROM %s"_fmt
+            % tableName
+        }
+    {}
+
+    NEXT_TOKEN(Where, where)
+};
+
+class Query: public QueryPart {
+    public:
+        explicit
+        Query(pqxx::work& txn)
+            : QueryPart{txn}
+        {}
+    
+        NEXT_TOKEN(Select, select)
+        NEXT_TOKEN(Insert, insert)
+        NEXT_TOKEN(Update, update)
+        NEXT_TOKEN(Delete, delete_)
+    };
+
+class Transaction {
+public:
+    Transaction(pqxx::connection& conn, std::string_view transactionName)
+        : txn_{conn, transactionName}
+    {}
+
+    explicit
+    Transaction(pqxx::connection& conn)
+        : txn_{conn}
+    {}
+
+    pqxx::work& work() {
+        return txn_;
+    }
+
+    Query query() {
+        return Query{txn_};
+    }
+
+private:
+    pqxx::work txn_;
+};
+
+
+
+#undef NEXT_TOKEN
+
+template <class C, class... Ts>
+using EnableIfConstruct = std::enable_if_t<std::is_constructible_v<C, Ts...>>;
+
+template <class E>
 class Entity {
 public:
     struct Metadata {
@@ -450,206 +742,305 @@ public:
         std::string tableName{};
 
         std::string primeryKey = "id";
-        std::string procedureNameDelCascade{};
+        std::string procDelCascade{};
 
         ColumnsNames insertedColumns{};
         ColumnsNames updatedColumns{};     
     };
 
 public:
-    Entity() noexcept = default;
-
     template <
         class... Ts,
-        typename=std::enable_if_t<std::is_constructible_v<EntitySource, Ts...>>
+        typename=EnableIfConstruct<DataView, Ts...>
     >
     Entity(Ts&&... ts) 
-        : source_{std::forward<Ts>(ts)...}
+        : data_{std::forward<Ts>(ts)...}
     {}
 
-protected:
+    int id() const {
+        return data_.get<int>("id");
+    }
+
+    int insertMe(Transaction& txn) const {
+        auto row = txn.work().exec_prepared1(
+            queryName("insert"),
+            data_.tryToParams(metadata().insertedColumns)
+        );
+        return row.front().template as<int>();
+    }
+
+    void updateMe(Transaction& txn, int id) const {
+        auto params = data_.tryToParams(metadata().updatedColumns);
+        params.append(id);
+
+        txn.work().exec_prepared(
+            queryName("update"),
+            params
+        );
+    }
+
+    void updateMe(Transaction& txn) const {
+        updateMe(txn, id());
+    }
+
+    void deleteMe(Transaction& txn, int id) const {
+        txn.work().exec_prepared(
+            queryName("delete"),
+            id
+        );
+    }
+
+    void deleteMe(Transaction& txn) const {
+        deleteMe(txn, id());
+    }
+
+    void deleteCascadeMe(Transaction& txn, int id) const {
+        txn.work().exec_prepared(
+            queryName("delete_cascade"),
+            id
+        );
+    }
+
+    void deleteCascadeMe(Transaction& txn) const {
+        deleteCascadeMe(txn, id());
+    }
+
+    void patchMe(Transaction& txn, int id, ColumnsNames const& colNames) const {
+        auto query = txn.query()
+            .update(metadata().tableName)
+            .set(colNames)
+            .where("id = %s", id);
+
+        query(data_.tryToParams(colNames));
+    }
+
+    void patchMe(Transaction& txn, ColumnsNames const& colNames) const {
+        patchMe(txn, colNames, id());
+    }
+
+public:
     static
-    std::string querySelect(Metadata const& md) {
+    E getById(Transaction& txn, int id) {
+        auto row = txn.work().exec_prepared1(
+            queryName("get_by_id"),
+            id
+        );
+        return E{row};
+    }
+
+    static
+    pqxx::result getAll(Transaction& txn) {
+        return txn.work().exec_prepared(
+            queryName("get_all")
+        );
+    }
+
+    static
+    From select(Transaction& txn, ColumnsNames const& colNames = {}) {
+        return colNames.empty()
+            ? txn.query().select().from(metadata().tableName)
+            : txn.query().select(colNames).from(metadata().tableName);
+    }
+
+    static
+    Insert insert(Transaction& txn, ColumnsNames const& colNames = {}) {
+        return txn.query().insert(metadata().tableName);
+    }
+
+    static
+    Update update(Transaction& txn) {
+        txn.query().update(metadata().tableName);
+    }
+
+    static
+    Delete delete_(Transaction& txn) {
+        txn.query().delete_(metadata().tableName);
+    }
+
+    static
+    void delete_(Transaction& txn, int id) {
+        auto query = txn.query()
+            .delete_(metadata().tableName)
+            .where("id=%s", id);
+        query();
+    }
+
+    static
+    void deleteCascade(Transaction& txn, std::string_view where) {
+        auto query = queryDeleteCascade(where);
+        query.push_back(';');
+        txn.work().exec(query);
+    }
+
+public:
+    static
+    void queriesPrepare(pqxx::connection& conn) {
+        prepareGedById(conn);
+        prepareGetAll(conn);
+        prepareInsert(conn);
+        prepareUpdate(conn);
+        prepareDelete(conn);
+        
+        if (not metadata().procDelCascade.empty()) {
+            prepareDelCascade(conn);
+        }
+    }
+
+    static
+    std::string queryName(std::string_view queryName) {
         return (
-            "SELECT * FROM %s"_fmt
-            % md.tableName
+            "%s_%s"_fmt
+            % metadata().name
+            % queryName
         ).str();
     }
 
+private:
     static
-    std::string querySelect(Metadata const& md, std::string_view where) {
-        return (
-            "%s WHERE %s"_fmt
-            % querySelect(md)
-            % where
-        ).str();
+    Metadata& metadata() {
+        return E::metadata_;
     }
 
     static
-    std::string querySelect(Metadata const& md, ColumnsNames const& colNames) {
-        return (
-            "SELECT %s FROM %s"_fmt
-            % columnsList(colNames)
-            % md.tableName
-        ).str();
-    }
-
-    static
-    std::string querySelect(Metadata const& md, ColumnsNames const& colNames, std::string_view where) {
-        return (
-            "%s WHERE %s"_fmt
-            % querySelect(md, colNames)
-            % where
-        ).str();
-    }
-
-    static
-    std::string queryInsert(Metadata const& md, ColumnsNames const& colNames) {
-        return (
-            "INSERT INTO %s(%s) VALUES(%s) RETURNING %s"_fmt
-            % md.tableName
-            % columnsList(colNames)
-            % placeholdersList(colNames.size())
-            % md.primeryKey
-        ).str();
-    }
-
-    static
-    std::string queryInsert(Metadata const& md) {
-        return queryInsert(md, md.insertedColumns);
-    }
-
-    static
-    std::string queryUpdate(Metadata const& md, ColumnsNames const& colNames) {
-        return (
-            "UPDATE %s SET %s"_fmt
-            % md.tableName
-            % columnsSettersList(colNames)
-        ).str();
-    }
-
-    static
-    std::string queryUpdate(Metadata const& md) {
-        return queryUpdate(md, md.updatedColumns);
-    }
-
-    static
-    std::string queryUpdate(Metadata const& md, ColumnsNames const& colNames, std::string_view where) {
-        return (
-            "%s WHERE %s"_fmt
-            % queryUpdate(md, colNames)
-            % where
-        ).str();
-    }
-
-    static
-    std::string queryUpdate(Metadata const& md, std::string_view where) {
-        return queryUpdate(md, md.updatedColumns, where);
-    }
-
-    static
-    std::string queryDelete(Metadata const& md) {
-        return (
-            "DELETE FROM %s"_fmt
-            % md.tableName
-        ).str();
-    }
-
-    static
-    std::string queryDelete(Metadata const& md, std::string_view where) {
-        return (
-            "%s WHERE %s"_fmt
-            % queryDelete(md)
-            % where
-        ).str();
-    }
-
-    static
-    std::string queryDeleteCascade(Metadata const& md, std::string_view where) {
+    std::string queryDeleteCascade(std::string_view where) {
         return (
             "DO $$ "
             "   DECLARE r RECORD; "
             "BEGIN "
-            "   FOR R IN %s LOOP "
-            "       CALL %s;"
+            "   FOR r IN %s LOOP "
+            "       CALL %s(r.id);"
             "   END LOOP;"
             "END "
-            "$$;"_fmt
-            % querySelect(md, {"id"}, where)
-            % md.procedureNameDelCascade
+            "$$"_fmt
+            % Select{"id"}
+                .from(metadata().tableName)
+                .where(where)
+                .popSemicolon()
+            % metadata().procDelCascade
         ).str();
     }
 
     static
-    std::string queryName(Metadata const& md, std::string_view queryName) {
-        return ("%s_%s"_fmt % md.name % queryName).str();
+    std::string queryDeleteCascade() {
+        return queryDeleteCascade("1=1");
     }
 
     static
-    void prepareGedById(pqxx::connection& conn, Metadata const& md) {
-        conn.prepare(queryName(md, "get_by_id"), querySelect(md, "id = $1"));
+    void prepareGedById(pqxx::connection& conn) {
+        conn.prepare(
+            queryName("get_by_id"),
+            Select{}
+                .from(metadata().tableName)
+                .where("id=$1")
+                .popSemicolon()
+        );
     }
 
     static
-    void prepareGetAll(pqxx::connection& conn, Metadata const& md) {
-        conn.prepare(queryName(md, "get_all"), querySelect(md));
+    void prepareGetAll(pqxx::connection& conn) {
+        conn.prepare(
+            queryName("get_all"),
+            Select{}
+                .from(metadata().tableName)
+                .popSemicolon()
+        );
     }
 
     static
-    void prepareInsert(pqxx::connection& conn, Metadata const& md) {
-        conn.prepare(queryName(md, "insert"), queryInsert(md));
+    void prepareInsert(pqxx::connection& conn) {
+        conn.prepare(
+            queryName("insert"),
+            Insert{metadata().tableName}
+                .values(metadata().insertedColumns)
+                .returning("id")
+                .popSemicolon()
+        );
     }
 
     static
-    void prepareUpdate(pqxx::connection& conn, Metadata const& md) {
-        conn.prepare(queryName(md, "update"), queryUpdate(md, "id = $1"));
+    void prepareUpdate(pqxx::connection& conn) {
+        auto columns = metadata().updatedColumns;
+        conn.prepare(
+            queryName("update"),
+            Update{metadata().tableName}
+                .set(columns)
+                .where("id = $%s", columns.size() + 1)
+                .popSemicolon()
+        );
     }
 
     static
-    void prepareDelete(pqxx::connection& conn, Metadata const& md) {
-        conn.prepare(queryName(md, "delete"), queryDelete(md, "id = $1"));
+    void prepareDelete(pqxx::connection& conn) {
+        conn.prepare(
+            queryName("delete"),
+            Delete{metadata().tableName}
+                .where("id=$1")
+                .popSemicolon()
+        );
     }
 
     static
-    void prepareDeleteCascade(pqxx::connection& conn, Metadata const& md) {
-        conn.prepare(queryName(md, "delete_cascade"), queryDeleteCascade(md, "id = $1"));
+    void prepareDelCascade(pqxx::connection& conn) {
+        conn.prepare(
+            queryName("delete_cascade"),
+            queryDeleteCascade("id=$1")
+        );
     }
-
-    static
-    void registerQueries(pqxx::connection& conn, Metadata const& md) {
-        prepareGedById(conn, md);
-        prepareGetAll(conn, md);
-        prepareInsert(conn, md);
-        prepareUpdate(conn, md);
-        prepareDelete(conn, md);
-        
-        if (not md.procedureNameDelCascade.empty()) {
-            prepareDeleteCascade(conn, md);
-        }
-    }
-
-public:
-    
 
 protected:
-    EntitySource source_{};
+    DataView data_{};
+};
+
+
+class User
+    : public Entity<User>
+{
+    using Base = Entity<User>;
+
+public:
+    static Metadata metadata_;
+
+public:
+    template <
+        class... Ts,
+        typename=EnableIfConstruct<DataView, Ts...>
+    >
+    User(Ts&&... ts) 
+        : Base{std::forward<Ts>(ts)...}
+    {}
+
+    nlohmann::json toJson() const {
+        return data_.toJson();
+    }
+    
+};
+
+User::Metadata User::metadata_ {
+    .name = "user",
+    .tableName = "test",
+    .insertedColumns = {"name", "surname", "age", "is_student", "login", "res"},
+    .updatedColumns = {"name", "surname", "age", "is_student", "login", "res"}
 };
 
 int main() {
     auto j = json::parse(
-        R"({"name": "M","surname": "R","age":20,"is_student":true,"login":"lobstr3","res": "Ahiiweviv"})"
+        R"({"name": "M","surname": "R","age":1000,"is_student":true,"login":"lobstr4","res": "OOOO..00000"})"
     );
 
-    EntitySource es{j};
+    DataView es{j};
     cout << es.isJson() << endl
         << es.jsonGet("age") << endl
         << es.get<int>("age") << endl
         << es.get<double>("uu", 98.7);
 
     pqxx::connection conn("host=localhost port=5432 dbname=test user=postgres password=root");
-    pqxx::work tx{conn};
+    User::queriesPrepare(conn);
 
-    auto res = tx.exec(
+    // pqxx::work tx{conn};
+    Transaction txn{conn};
+
+
+    auto res = txn.work().exec(
         "SELECT "
         "'misha'     AS name, "
         "'rakov'     AS surname, "
@@ -659,29 +1050,40 @@ int main() {
         "NULL        AS null_value"
     );
 
-    EntitySource e2{res.front()};
+    DataView e2{res.front()};
     cout << e2.isRow() << endl
         << e2.rowGet("age").c_str() << endl
         << e2.get<int>("age") << endl
         << e2.get<double>("uu", 98.7) << endl;
 
     cout << e2.toJson().dump(4);
-    auto [names, params] = es.toNamesParams();
 
-    auto query = "INSERT INTO Test(%s) VALUES($1, $2, $3, $4, $5, $6) RETURNING id;"_fmt % columnsList(names);
+    User::delete_(txn, 8);
+
+    User user{es};
+    for (auto row : User::getAll(txn)) {
+        cout << User{row}.toJson().dump(4) << endl;
+    }
+
+    cout << User::getById(txn, 4).toJson().dump(8) << endl;
+
+    // user.patchMe(txn, 8, {"res", "age"});
+    // auto [names, params] = es.toNamesParams();
+
+    // auto query = "INSERT INTO Test(%s) VALUES($1, $2, $3, $4, $5, $6) RETURNING id;"_fmt % columnsList(names);
     
-    auto p2 = es.toParams({"name", "surname"});
-    auto q2 = "UPDATE test SET name=$1, surname=$2 WHERE id = 6;"_fmt;
+    // auto p2 = es.toParams({"name", "surname"});
+    // auto q2 = "UPDATE test SET name=$1, surname=$2 WHERE id = 6;"_fmt;
 
-    auto p3 = es.toParams({"one", "two"});
-    auto q3 = "INSERT INTO test2 (%s) VALUES($1, $2);"_fmt % columnsList({"one", "two"});
+    // auto p3 = es.toParams({"one", "two"});
+    // auto q3 = "INSERT INTO test2 (%s) VALUES($1, $2);"_fmt % columnsList({"one", "two"});
 
-    tx.exec_params(q3.str(), p3);
+    // tx.exec_params(q3.str(), p3);
     
     // cout << tx.exec_params1(query.str(), params).begin().as<int>() << endl;
     // es.jsonToParams({"rakov"});
     // es.tryJsonToParams({"rakov"});
-    tx.commit();
+    txn.work().commit();
 
     
 }
