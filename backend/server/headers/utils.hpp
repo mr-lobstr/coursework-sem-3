@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <algorithm>
 #include <regex>
+#include <chrono>
 #include <charconv>
 #include <boost/range/iterator_range.hpp>
 
@@ -55,7 +56,7 @@ auto sregexRange(std::regex const& r, Ts&&... ts) {
 template <class T>
 T fromStr(std::string const& str) {
     T value{};
-    auto [ptr, ec] = std::from_chars(str.data(), str.size(), value);
+    auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
     
     if(ec != std::errc()) {
         throw std::invalid_argument("conversion failed from \"" + str +"\"");
@@ -63,8 +64,16 @@ T fromStr(std::string const& str) {
     return value;
 }
 
+
 template <class C, class... Ts>
 using EnableIfConstruct = std::enable_if_t<std::is_constructible_v<C, Ts...>>;
+
+
+using Timestamp = std::chrono::system_clock::time_point;
+
+std::string strTime(Timestamp const&);
+std::string strTimeWithMs(Timestamp const&);
+Timestamp parseTimestamp(std::string const&);
 
 }
 

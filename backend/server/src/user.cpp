@@ -1,0 +1,152 @@
+#include "../headers/user.hpp"
+#include "../headers/format_literal.hpp"
+#include "../headers/macros.hpp"
+
+using namespace std;
+using namespace pqxx;
+
+METADATA(Users) {
+    .entityName = "user",
+    .tableName = "users",
+    .allColumns = {
+        "role_id"
+      , "name"
+      , "surname"
+      , "middle_name"
+      , "login"
+      , "salt"
+      , "password_hash"
+      , "password_status"
+    }
+};
+
+
+PREPARE(
+    [] (connection& conn) {
+        Users{}.prepareCRUD(conn);
+    }
+);
+
+
+User& User::id(Id id) {
+    set("id", id);
+    return *this;
+}
+
+
+Id User::roleId() const {
+    return get<Id>("role_id");
+}
+
+
+Role const& User::role() const {
+    return Role::byId(roleId());
+}
+
+
+User& User::role(Role const& role) {
+    set("role_id", role.id());
+    return *this;
+}
+
+
+string User::surname() const {
+    return get<string>("surname"); 
+}
+
+
+User& User::surname(string_view surname) {
+    set("surname", surname);
+    return *this;
+}
+
+
+string User::name() const {
+    return get<string>("name"); 
+}
+
+
+User& User::name(string_view name) {
+    set("name", name);
+    return *this;
+}
+
+
+string User::middleName() const {
+    return get<string>("middle_name"); 
+}
+
+
+User& User::middleName(string_view middleName) {
+    set("middle_name", middleName);
+    return *this;
+}
+
+
+string User::login() const {
+    return get<string>("login"); 
+}
+
+
+User& User::login(string_view login) {
+    set("login", login);
+    return *this;
+}
+
+
+string User::password() const {
+    return get<string>("password"); 
+}
+
+
+User& User::password(string_view pass) {
+    set("password", pass);
+    passwordRehash();
+    return *this;
+}
+
+
+string User::passwordHash() const {
+    return get<string>("password_hash"); 
+}
+
+
+bool User::checkPassword(string_view pass) const {
+    return passwordHash() == genPasswordHash(pass); 
+}
+
+
+string User::salt() const {
+    return get<string>("salt"); 
+}
+
+
+string User::passwordStatus() const {
+    return get<string>("password_status"); 
+}
+
+
+User& User::passwordStatus(string_view status) {
+    set("password_status", status);
+    return *this;
+}
+
+
+string User::genSalt() const {
+    return "12345678";
+}
+
+
+string User::genPasswordHash(string_view pass) const {
+    return (
+        "%x"_fmt
+        % hash<string>{}(salt() + string{pass})
+    ).str();
+}
+
+
+User& User::passwordRehash() {
+    set("salt", genSalt());
+    set("password_hash", genPasswordHash(password()));
+    return *this;
+}

@@ -1,0 +1,7 @@
+{
+    "log_file": "log.txt",
+    "ip": "127.0.0.1",
+    "port": 10000,
+    "max_threads_cnt": 3,
+    "user_waiting_time": 60
+}

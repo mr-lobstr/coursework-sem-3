@@ -3,13 +3,10 @@
 
 #include <string_view>
 #include <boost/beast/http/status.hpp>
-#include "./my_runtime_exception.hpp"
+#include "./runtime_error.hpp"
 #include "./format_literal.hpp"
 
-namespace http_tools {
-
 using Code = boost::beast::http::status;
-
 
 class HttpError: public Runtime {
     Code code_;
@@ -47,6 +44,4 @@ HTTP_ERROR(Conflict, Code::conflict)
 HTTP_ERROR(InternalServerError, Code::internal_server_error)
 
 #undef HTTP_ERROR
-}
-
 #endif

@@ -1,0 +1,47 @@
+#include "../headers/request.hpp"
+#include "../headers/http_errors.hpp"
+#include "../headers/resolver.hpp"
+
+using namespace std;
+using namespace boost::beast::http;
+
+using json = nlohmann::json;
+
+nlohmann::json Request::jBody() const {
+    return nlohmann::json::parse(body());
+}
+
+
+string_view Request::header(string_view header) const {
+    if (auto it = find(header); it != end()) {
+        return string_view{it->value()};
+    }
+    throw BadRequest("header '%s' is missing", header);
+}
+
+
+string_view Request::header(field header) const {
+    if (auto it = find(header); it != end()) {
+        return string_view{it->value()};
+    }
+    throw BadRequest("header '%s' is missing", to_string(header));
+}
+
+
+Context& Request::context() noexcept {
+    return context_;
+}
+
+
+Context const& Request::context() const noexcept {
+    return context_;
+}
+
+
+Endpoint const& Request::resolve(Resolver const& resolver) {
+    return resolver.resolve(
+        method(),
+        target(),
+        context_.pathParams()
+    );
+}
