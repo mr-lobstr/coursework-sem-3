@@ -1,9 +1,11 @@
+#include <boost/url.hpp>
 #include "../headers/request.hpp"
 #include "../headers/http_errors.hpp"
 #include "../headers/resolver.hpp"
 
 using namespace std;
 using namespace boost::beast::http;
+using boost::urls::url;
 
 using json = nlohmann::json;
 
@@ -28,20 +30,25 @@ string_view Request::header(field header) const {
 }
 
 
+void Request::createContext() {
+    context_.emplace(*this);
+}
+
+
 Context& Request::context() noexcept {
-    return context_;
+    return context_.value();
 }
 
 
 Context const& Request::context() const noexcept {
-    return context_;
+    return context_.value();
 }
 
 
 Endpoint const& Request::resolve(Resolver const& resolver) {
     return resolver.resolve(
         method(),
-        target(),
-        context_.pathParams()
+        url{target()}.path(),
+        context().pathParams()
     );
 }

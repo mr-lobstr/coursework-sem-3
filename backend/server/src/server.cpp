@@ -33,11 +33,11 @@ try {
     signalsAwaiting();
     threadsRun();
 }  catch(sys_error const& e) {
-    App::logger().log("system error: %s"_fmt % e.what());
+    App::log()("system error: %s"_fmt % e.what());
 } catch(exception const& e) {
-    App::logger().log("error: %s"_fmt % e.what());
+    App::log()("error: %s"_fmt % e.what());
 } catch(...) {
-    App::logger().log("unknown error");
+    App::log()("unknown error");
 }
 
 
@@ -50,7 +50,8 @@ void Server::createListener() {
 
 
 void Server::signalsAwaiting() {
-    signals_.async_wait([this] (auto, auto) {
+    signals_.async_wait([this] (auto a, auto b) {
+        App::log()("sig %s %s"_fmt % a % b);
         ioc_.stop();
     });
 }

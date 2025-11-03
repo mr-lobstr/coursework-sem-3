@@ -43,21 +43,30 @@ string columnsList(initializer_list<string> const& initList) {
 }
 
 string placeholdersList(size_t cnt) {
-    string ret{};
+    string res{};
     for (size_t i = 0; i < cnt; ++i) {
-        ret += "$" + to_string(i+1) + ",";
+        res += "$" + to_string(i+1) + ",";
     }
-    ret.pop_back();
-    return ret;
+    res.pop_back();
+    return res;
 }
 
 string columnsSettersList(ColumnsNames const& colNames) {
-    string ret{};
+    string res{};
     for (size_t i = 0; i < colNames.size(); ++i) {
-        ret += colNames[i] + "=$" + to_string(i+1) + ",";
+        res += colNames[i] + "=$" + to_string(i+1) + ",";
     }
-    ret.pop_back();
-    return ret;
+    res.pop_back();
+    return res;
+}
+
+string columnsAndOrderList(ColumnsAndOrders const& cols) {
+    string res{};
+    for (auto& [col, ord] : cols) {
+        res += col + " " + ord + ",";
+    }
+    res.pop_back();
+    return res;
 }
 }
 
@@ -65,6 +74,11 @@ string columnsSettersList(ColumnsNames const& colNames) {
 template <class T>
 T&& QueryBase::to() & {
     return move(static_cast<T&>(*this));
+}
+
+
+Query&& Query::add() {
+    return move(*this);
 }
 
 
@@ -215,4 +229,28 @@ Where&& QueryBase::where(boost::format const& where_) && {
 Where QueryBase::where(boost::format const& where_) & {
     QueryBase tmp{*this};
     return move(tmp).where(where_);
+}
+
+
+Order&& QueryBase::order(string_view colName, string_view ord) && {
+    add("ORDER BY %s %s"_fmt % colName % ord);
+    return to<Order>();
+}
+
+
+Order QueryBase::order(string_view colName, string_view ord) & {
+    QueryBase tmp{*this};
+    return move(tmp).order(colName, ord);
+}
+
+
+Order&& QueryBase::order(ColumnsAndOrders const& cols) && {
+    add("ORDER BY %s"_fmt % columnsAndOrderList(cols));
+    return to<Order>();
+}
+
+
+Order QueryBase::order(ColumnsAndOrders const& cols) & {
+    QueryBase tmp{*this};
+    return move(tmp).order(cols);
 }

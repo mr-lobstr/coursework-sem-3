@@ -11,6 +11,13 @@
 
 using ColumnsNames = std::vector<std::string>;
 
+struct ColumnAndOrder {
+    std::string columnName{};
+    std::string order{"ASC"};
+};
+
+using ColumnsAndOrders = std::vector<ColumnAndOrder>;
+
 class QueryBase {
 public:
     explicit QueryBase(pqxx::work* = nullptr);
@@ -72,6 +79,12 @@ protected:
     Where&& where(boost::format const&) &&;
     Where where(boost::format const&) &;
 
+    Order&& order(std::string_view, std::string_view ord = "ASC") &&;
+    Order order(std::string_view, std::string_view ord = "ASC") &;
+    
+    Order&& order(ColumnsAndOrders const&) &&;
+    Order order(ColumnsAndOrders const&) &;
+
 protected:
     template <class T> T&& to() &;
 
@@ -86,7 +99,7 @@ private:
     void add(boost::format const&);
 
 private:
-    std::string query_{};
+    mutable std::string query_{};
     pqxx::work* pWork{nullptr};
 };
 

@@ -4,14 +4,14 @@
 using namespace std;
 
 void PathParams::add(string paramName, string paramValue) {
-    params_.emplace(
+    emplace(
         move(paramName),
         move(paramValue)
     );
 }
 
 string PathParams::get(string const& paramName) const {
-    if (auto it = params_.find(paramName); it != params_.end()) {
+    if (auto it = find(paramName); it != end()) {
         return it->second;
     }
     Runtime("unknown path parameter`s name: '%s'", paramName);

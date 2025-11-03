@@ -3,6 +3,7 @@
 
 #include <string_view>
 #include <type_traits>
+#include <optional>
 #include <nlohmann/json.hpp>
 #include <boost/beast/http.hpp>
 #include "request_context.hpp"
@@ -18,7 +19,6 @@ public:
     >
     Request(Ts&&... ts)
         : BoostReq{std::forward<Ts>(ts)...}
-        , context_{*this}
     {}
 
     nlohmann::json jBody() const;
@@ -26,13 +26,14 @@ public:
     std::string_view header(std::string_view) const;
     std::string_view header(boost::beast::http::field) const;
 
+    void createContext();
     Context& context() noexcept;
     Context const& context() const noexcept;
 
     Endpoint const& resolve(Resolver const&);
 
 private:
-    Context context_;
+    std::optional<Context> context_;
 };
 
 #undef BoostReq

@@ -1,50 +1,31 @@
-CC=g++
-CFLAGS= -c -g -std=c++17
-LDFLAGS= -lm -lboost_system -lboost_url -lpqxx
+compiler=g++
+flags= -c -g -std=c++17
+libs= -lm -lboost_system -lboost_url -lpqxx
+result=back
 
-OBJDIR=obj
-SRCDIR=server/src
-EXECUTABLE=back
+sources_dir=server/src
+headers_dir=server/headers
+objects_dir=obj
 
-SOURCES=main.cpp\
-	routes.cpp\
+other_sources=\
 	authorization_methods.cpp\
-	$(SRCDIR)/app.cpp\
-	$(SRCDIR)/config.cpp\
-	$(SRCDIR)/data_as_json.cpp\
-	$(SRCDIR)/data_as_row.cpp\
-	$(SRCDIR)/data_view.cpp\
-	$(SRCDIR)/endpoint.cpp\
-	$(SRCDIR)/entity_table.cpp\
-	$(SRCDIR)/handle_process.cpp\
-	$(SRCDIR)/handler.cpp\
-	$(SRCDIR)/listener.cpp\
-	$(SRCDIR)/logger.cpp\
-	$(SRCDIR)/path_parameters.cpp\
-	$(SRCDIR)/queries.cpp\
-	$(SRCDIR)/query_base.cpp\
-	$(SRCDIR)/request_context.cpp\
-	$(SRCDIR)/request.cpp\
-	$(SRCDIR)/resolver.cpp\
-	$(SRCDIR)/response.cpp\
-	$(SRCDIR)/roles.cpp\
-	$(SRCDIR)/router.cpp\
-	$(SRCDIR)/server.cpp\
-	$(SRCDIR)/session_http.cpp\
-	$(SRCDIR)/transaction.cpp\
-	$(SRCDIR)/url_parameters.cpp\
-	$(SRCDIR)/user.cpp\
-	$(SRCDIR)/utils.cpp
+	rights.cpp\
+	routes.cpp\
+	main.cpp
 
-OBJECTS=$(SOURCES:.cpp=.o)
+other_headers=\
+	rights.hpp\
+	authorization_methods.hpp
 
-all: make_obj $(EXECUTABLE)
+sources=$(wildcard $(sources_dir)/*.cpp) $(other_sources)
+headers=$(wildcard $(headers_dir)/*.hpp) $(other_headers)
+objects=$(addprefix $(objects_dir)/,$(sources:.cpp=.o))
 
-make_obj:
-	mkdir -p ./obj
 
-$(EXECUTABLE): $(OBJECTS) 
-	$(CC) $(OBJDIR)/*.o -o $@ $(LDFLAGS)
+$(result): $(objects)
+	$(compiler) $^ -o ./$(result) $(libs)
 
-.cpp.o:
-	$(CC) $(CFLAGS)  $< -o $(OBJDIR)/$(notdir $@)
+$(objects_dir)/%.o: %.cpp $(headers)
+	@mkdir -p $(dir $@)
+	$(compiler) $(flags) $< -o $@
+

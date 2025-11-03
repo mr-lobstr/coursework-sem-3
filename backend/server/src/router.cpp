@@ -2,6 +2,7 @@
 #include "../headers/router.hpp"
 #include "../headers/runtime_error.hpp"
 #include "../headers/utils.hpp"
+#include "../headers/app.hpp"
 
 using namespace std;
 using namespace utils;
@@ -20,7 +21,8 @@ void Router::validatePath(string_view path) {
 }
 
 
-Endpoint& Router::route(Method method, string const& path) {
+Endpoint& Router::route(Method method, string const& path)
+try {
     auto [it, inserted] = route(path).try_emplace(
         method
       , method
@@ -30,6 +32,14 @@ Endpoint& Router::route(Method method, string const& path) {
         throw Runtime{"endpoint already exist"};
     }
     return it->second;
+} catch (Runtime const& e) {
+    auto mess = "during route %s %s: %s"_fmt
+        % to_string(method)
+        % path
+        % e.what();
+
+    App::log()(mess);
+    throw Runtime{mess};
 }
 
 namespace {

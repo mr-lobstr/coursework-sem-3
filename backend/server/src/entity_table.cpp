@@ -1,5 +1,7 @@
 #include "../headers/entity_table.hpp"
 #include "../headers/http_errors.hpp"
+#include "../headers/app.hpp"
+#include "../headers/format_literal.hpp"
 
 using namespace std;
 using namespace pqxx;
@@ -46,6 +48,8 @@ bool EntityTable::canDeleteCascade() const noexcept {
 
 
 void EntityTable::prepareCRUD(connection& conn) const {
+    App::log()("queries for %s prepare"_fmt % meta.entityName);
+
     prepareGedById(conn);
     prepareGetAll(conn);
     prepareDelete(conn);
@@ -69,6 +73,12 @@ From EntityTable::get() const {
 
 row EntityTable::getById(Id id) const 
 try {
+    App::log()(
+        "execute prepare %s with id=%s"_fmt
+        % prepareQName("get_by_id")
+        % id
+    );
+
     return work().exec_prepared1(
         prepareQName("get_by_id"),
         id
@@ -79,6 +89,11 @@ try {
 
 
 result EntityTable::getAll() const {
+    App::log()(
+        "execute prepare %s"_fmt
+        % prepareQName("get_all")
+    );
+
     return work().exec_prepared(
         prepareQName("get_all")
     );
@@ -91,9 +106,14 @@ result EntityTable::getWhere(boost::format const& where) const {
 
 
 Id EntityTable::post(Entity const& e) {
+    App::log()(
+        "execute prepare %s"_fmt
+        % prepareQName("insert")
+    );
+
     auto row = work().exec_prepared1(
         prepareQName("insert"),
-        e.tryToParams(meta.insertedColumns)
+        e.tryToParams(insertedColumns())
     );
     return row.front().template as<Id>();
 }
@@ -102,6 +122,12 @@ Id EntityTable::post(Entity const& e) {
 void EntityTable::update(Id id, Entity const& e) {
     auto params = e.tryToParams(updatedColumns());
     params.append(id);
+
+    App::log()(
+        "execute prepare %s with id=%s"_fmt
+        % prepareQName("update")
+        % id
+    );
 
     work().exec_prepared(
         prepareQName("update"),
@@ -266,6 +292,7 @@ void EntityTable::prepareGedById(connection& conn) const {
             .where("id=$1")
             .popSemicolon()
     );
+    App::log()("query '%s' prepared"_fmt % prepareQName("get_by_id"));
 }
 
 
@@ -276,6 +303,7 @@ void EntityTable::prepareGetAll(connection& conn) const {
         .select()
         .popSemicolon()
     );
+    App::log()("query '%s' prepared"_fmt % prepareQName("get_all"));
 }
 
 
@@ -286,6 +314,7 @@ void EntityTable::preparePost(connection& conn) const {
             .insert(insertedColumns())
             .popSemicolon()
     );
+    App::log()("query '%s' prepared"_fmt % prepareQName("insert"));
 }
 
 
@@ -297,6 +326,7 @@ void EntityTable::prepareUpdate(connection& conn) const {
             .updateWhere("id = $%s", pos)
             .popSemicolon()
     );
+    App::log()("query '%s' prepared"_fmt % prepareQName("update"));
 }
 
 
@@ -308,6 +338,7 @@ void EntityTable::prepareDelete(connection& conn) const {
             .where("id=$1")
             .popSemicolon()
     );
+    App::log()("query '%s' prepared"_fmt % prepareQName("delete"));
 }
 
 
@@ -316,4 +347,5 @@ void EntityTable::prepareDelCascade(connection& conn) const {
         prepareQName("delete_cascade"),
         queryDeleteCascade("id=$1")
     );
+    App::log()("query '%s' prepared"_fmt % prepareQName("delete_cascade"));
 }

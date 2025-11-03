@@ -22,13 +22,6 @@ public:
     void config(AppConfig const&);
     AppConfig const& config() const;
 
-    static
-    Router& router();
-    static
-    Handler const& handler();
-    static
-    Logger& logger();
-
     Endpoints const& endpoints() const;
     pqxx::connection& dbConnection() const;
     Transaction newTransaction() const;
@@ -37,8 +30,11 @@ public:
     void run();
 
 public:
-    static
-    App& app();
+    static App& app();
+
+    static Router& router();
+    static Handler const& handler();
+    static Logger& log();
 
 private:
     App() noexcept = default;

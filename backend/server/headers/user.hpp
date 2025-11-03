@@ -19,6 +19,9 @@ public:
         : Entity{std::forward<Ts>(ts)...}
     {}
 
+    nlohmann::json toJson() const override;
+
+    using Entity::id;
     User& id(Id);
 
     Id roleId() const;

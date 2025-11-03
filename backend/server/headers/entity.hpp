@@ -20,6 +20,10 @@ public:
         return get<Id>("id");
     }
 
+    void del(std::string_view field) {
+        DataView::del(field);
+    }
+
     virtual nlohmann::json toJson() const {
         return DataView::toJson();
     }

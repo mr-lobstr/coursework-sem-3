@@ -9,10 +9,12 @@
 #define TMP_VAR(var) JOIN2(var, __LINE__)
 
 #define ROUTE(m, p)\
-    auto& TMP_VAR(route) = App::router().route(m, p).handleProcess()
+    auto& TMP_VAR(route) = App::router().route(m, p).handleProcess()\
 
 #define PREPARE(f)\
-    auto& TMP_VAR(prepare) = App::app().prepare(f);
+    namespace {\
+    auto& TMP_VAR(prepare) = App::app().prepare(f);\
+    }
 
 #define METADATA(E)\
     template<> EntityTable::Metadata E::metadata_

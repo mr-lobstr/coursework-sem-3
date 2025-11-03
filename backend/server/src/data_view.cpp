@@ -29,6 +29,12 @@ void DataView::convertToJson() {
 }
 
 
+void DataView::del(string_view field) {
+    convertToJson();
+    me<DataAsJson>().impl().erase(field);
+}
+
+
 json const& DataView::jsonGet(string_view field) const {
     return me<DataAsJson>().rawGet(field);
 }

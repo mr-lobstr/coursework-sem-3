@@ -1,4 +1,5 @@
 #include <fstream>
+#include <iostream>
 #include "server/headers/app.hpp"
 using namespace std;
 

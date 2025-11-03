@@ -4,13 +4,24 @@
 #include <string>
 #include <map>
 #include <vector>
-#include <boost/url/url.hpp>
-#include "utils.hpp"
+#include "utils.hpp" 
 
-class UrlParams {
+#define Base std::map<std::string, std::string>
+
+class UrlParams
+    : private Base 
+{
 public:
+    using Base::begin;
+    using Base::cbegin;
+    using Base::end;
+    using Base::cend;
+
+    using Base::size;
+    using Base::empty;
+
     explicit
-    UrlParams(boost::urls::url const&);
+    UrlParams(std::string_view);
 
     std::string const& get(std::string const&) const;
     std::string const& get(std::string const&, std::string) const;
@@ -22,15 +33,15 @@ public:
 
     template <class T>
     T get(std::string const& paramName, T defaultValue) const {
-        if (auto it = params_.find(paramName); it != params_.end()) {
+        if (auto it = find(paramName); it != end()) {
             return utils::fromStr<T>(it->second);
         }
         return defaultValue;
     }
 
 private:
-    std::map<std::string, std::string> params_{};
     mutable std::vector<std::string> defaultValuesBuff{};
 };
 
+#undef Base
 #endif

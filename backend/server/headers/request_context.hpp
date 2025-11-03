@@ -29,11 +29,17 @@ public:
     }
 
     template <class T>
+    T urlParam(std::string const& paramName, T defaultValue) const {
+        return urlParams_.get<T>(paramName, defaultValue);
+    }
+
+    template <class T>
     T pathParam(std::string const &paramName) const {
         return pathParams_.get<T>(paramName);
     }
 
     std::string urlParam(std::string const &) const;
+    std::string const& urlParam(std::string const&, std::string) const;
     std::string pathParam(std::string const &) const;
 
 private:

@@ -23,6 +23,11 @@ public:
     Code code() const noexcept {
         return code_;
     }
+
+    std::string strCode() const {
+        using boost::beast::http::obsolete_reason;
+        return obsolete_reason(code_);
+    }
 };
 
 

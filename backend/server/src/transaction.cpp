@@ -27,10 +27,30 @@ work& Transaction::work() {
 
 
 Users Transaction::users() {
-    return Users{&txn_};
+    return {&txn_};
 }
 
 
 Roles Transaction::roles() {
-    return Roles{&txn_};
+    return {&txn_};
+}
+
+
+Faculties Transaction::faculties() {
+    return {&txn_};
+}
+
+
+Specializations Transaction::specializations() {
+    return {&txn_};
+}
+
+
+Groups Transaction::groups() {
+    return {&txn_};
+}
+
+
+Subjects Transaction::subjects() {
+    return {&txn_};
 }

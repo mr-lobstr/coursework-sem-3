@@ -42,6 +42,8 @@ public:
         me<DataAsJson>().set(field, std::forward<T>(t));
     }
 
+    void del(std::string_view);
+
     template <class T>
     T get(std::string_view field) const {
         if (isJson()) {

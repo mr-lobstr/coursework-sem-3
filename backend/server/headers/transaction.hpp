@@ -5,6 +5,10 @@
 #include <pqxx/pqxx>
 #include "queries.hpp"
 #include "user.hpp"
+#include "faculty.hpp"
+#include "group.hpp"
+#include "subject.hpp"
+#include "specialization.hpp"
 
 class Transaction {
 public:
@@ -37,6 +41,10 @@ public:
 
     Users users();
     Roles roles();
+    Faculties faculties();
+    Specializations specializations();
+    Groups groups();
+    Subjects subjects();
 
 private:
     pqxx::work txn_;

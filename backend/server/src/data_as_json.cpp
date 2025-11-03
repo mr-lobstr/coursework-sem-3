@@ -72,3 +72,8 @@ params DataAsJson::toParams(ColumnsNames const& names) const {
 json const& DataAsJson::impl() const noexcept {
     return j;
 }
+
+
+json& DataAsJson::impl() noexcept {
+    return j;
+}

@@ -14,11 +14,13 @@ App& App::app() {
 
 
 void App::dbConfig(DBConfig const& cfg) {
+    log()("set database config");
     dbConfig_ = cfg;
 }
 
 
 void App::config(AppConfig const& cfg) {
+    log()("set application config");
     config_ = cfg;
 }
 
@@ -54,14 +56,18 @@ Handler const& App::handler() {
 }
 
 
-Logger& App::logger() {
+Logger& App::log() {
     return App::app().logger_;
 }
 
 
 void App::run() {
+    log()("application run");
     logger_.logFile(config_.logFile);
+    logger_.run();
+
     createRoot();
+
     Server server{config_};
     server.run();
 }
@@ -70,11 +76,11 @@ void App::run() {
 connection& App::dbConnection() const {
     thread_local auto conn = [this] {
         connection conn{dbConfig_.connectionParams()};
+        log()("new database connection");
 
         for (auto prep : preps) {
             prep(conn);
         }
-
         return conn;
     }();
     return conn;
@@ -105,8 +111,8 @@ void App::createRoot() {
 
     try {
         txn.users().post(root);
-        logger_.log("admin user created");
+        log()("admin user created");
     } catch (exception const& e) {
-        logger_.log("create admin user failed: %s"_fmt % e.what());
+        log()("create admin user failed: %s"_fmt % e.what());
     }
 }

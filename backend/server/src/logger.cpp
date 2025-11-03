@@ -12,31 +12,55 @@ using namespace utils;
 using boost::format;
 
 
-void Logger::logFile(ofstream&& file) {
+void Logger::logFile(fstream&& file) {
     logFile_ = move(file);
 }
 
 
 void Logger::logFile(string_view fileName) {
-    logFile(ofstream{string{fileName}});
+    logFile(fstream{string{fileName}, ios::app});
+}
+
+#include <iostream>
+
+void Logger::run() {
+    lock_guard<mutex> guard(logMtx_);
+
+    if (not logFile_.is_open()) {
+        throw Runtime("log file not specified");
+    }
+    logFile_ << buff_.str();
+    cout << buff_.str();
 }
 
 
 void Logger::log(string_view str) {
-    if (not logFile_.is_open()) {
-        Runtime("log file not specified");
-    }
-
     auto mess = "[%s] (%s) %s"_fmt
         % this_thread::get_id()
         % strTime(system_clock::now())
         % str;
 
     lock_guard<mutex> guard(logMtx_);
-    logFile_ << mess << '\n';
+    if (logFile_.is_open()) {
+        logFile_ << mess << '\n';
+        cout << mess << '\n';
+    } else {
+        buff_ << mess << '\n';
+        cout << mess << '\n';
+    }
 }
 
 
 void Logger::log(format const& fmt) {
     log(fmt.str());
+}
+
+
+void Logger::operator()(string_view str) {
+    log(str);
+}
+
+
+void Logger::operator()(format const& fmt) {
+    log(fmt);
 }

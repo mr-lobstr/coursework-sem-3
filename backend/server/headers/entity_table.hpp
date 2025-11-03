@@ -17,7 +17,7 @@ public:
 
         ColumnsNames allColumns{};
         ColumnsNames insertedColumns{};
-        ColumnsNames updatedColumns{};     
+        ColumnsNames updatedColumns{};
     };
 
 public:
@@ -53,12 +53,15 @@ public:
     }
 
     Id post(Entity const&);
+
     void update(Id, Entity const&);
     void update(Entity const&);
+
     void patch(Id, ColumnsNames const&, Entity const&);
     void patch(ColumnsNames const&, Entity const&);
     void patch(Id, Entity const&);
     void patch(Entity const&);
+
     void delete_(Id);
     void deleteCascade(Id);
 
@@ -135,7 +138,7 @@ public:
         );
     }
 
-private:
+public:
     static
     std::vector<E> toEntities(pqxx::result const& result) {
         std::vector<E> res{};

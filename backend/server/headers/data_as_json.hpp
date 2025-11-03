@@ -46,6 +46,7 @@ public:
     }
 
     nlohmann::json const& rawGet(std::string_view) const;
+    nlohmann::json& impl() noexcept;
     nlohmann::json const& impl() const noexcept;
 
     ColNamesAndParams toNamesParams() const;

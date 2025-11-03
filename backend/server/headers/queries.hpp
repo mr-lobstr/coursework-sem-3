@@ -62,10 +62,17 @@ struct From: public QueryBase {
     TEMPLATE_AND_BASE_CONSTRUCTOR(From, from)
 
     using QueryBase::where;
+    using QueryBase::order;
 };
 
 struct Where: public QueryBase {
     TEMPLATE_AND_BASE_CONSTRUCTOR(Where, where)
+
+    using QueryBase::order;
+};
+
+struct Order: public QueryBase {
+    TEMPLATE_AND_BASE_CONSTRUCTOR(Order, order)
 };
 
 struct Values: public QueryBase {
@@ -89,10 +96,26 @@ struct Query: QueryBase {
         : QueryBase{&work}
     {}
 
+    Query(QueryBase& base)
+        : QueryBase{base}
+    {}
+
+    Query(QueryBase&& base)
+        : QueryBase{std::move(base)}
+    {}
+
+    Query&& add();
+
     using QueryBase::select;
     using QueryBase::insert;
     using QueryBase::update;
     using QueryBase::delete_;
+    using QueryBase::from;
+    using QueryBase::where;
+    using QueryBase::order;
+    using QueryBase::set;
+    using QueryBase::values;
+    using QueryBase::returning;
 };
 
 #undef TEMPLATE_AND_BASE_CONSTRUCTOR

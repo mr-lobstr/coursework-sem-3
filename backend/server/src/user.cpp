@@ -5,6 +5,8 @@
 using namespace std;
 using namespace pqxx;
 
+using json = nlohmann::json;
+
 METADATA(Users) {
     .entityName = "user",
     .tableName = "users",
@@ -17,6 +19,13 @@ METADATA(Users) {
       , "salt"
       , "password_hash"
       , "password_status"
+    },
+    .updatedColumns = {
+        "role_id"
+      , "name"
+      , "surname"
+      , "middle_name"
+      , "login"
     }
 };
 
@@ -26,6 +35,15 @@ PREPARE(
         Users{}.prepareCRUD(conn);
     }
 );
+
+
+json User::toJson() const {
+    auto j = Entity::toJson();
+    // j.erase("password_hash");
+    // j.erase("salt");
+
+    return j;
+}
 
 
 User& User::id(Id id) {

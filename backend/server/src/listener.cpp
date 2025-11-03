@@ -12,7 +12,7 @@ using boost::asio::socket_base;
 
 #define FAIL_IF(ec, what)                       \
     if (ec) {                                   \
-        App::logger().log(                      \
+        App::log()(                             \
             "listener error: fail %s: %s"_fmt   \
             % (what)                            \
             % ec.message()                      \
@@ -63,7 +63,7 @@ void Listener::do_accept() {
 
 void Listener::on_accept(err_code ec, tcp::socket socket) {
     if(ec) {
-        App::logger().log(
+        App::log()(
             "listener error: fail accept: %s"_fmt % ec.message()
         );
     } else {

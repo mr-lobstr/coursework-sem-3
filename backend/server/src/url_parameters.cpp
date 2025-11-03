@@ -1,18 +1,21 @@
+#include <boost/url/url.hpp> 
 #include "../headers/url_parameters.hpp"
 #include "../headers/runtime_error.hpp"
 
 using namespace std;
+using boost::urls::url;
 
 
-UrlParams::UrlParams(boost::urls::url const& url) {
-    for (auto [name, value, _]: url.encoded_params()) {
-        params_.emplace(name, value);
+UrlParams::UrlParams(std::string_view urlStr) {
+    auto url_ = url{urlStr};
+    for (auto [name, value, _]: url_.params()) {
+        emplace(name, value);
     }
 }
 
 
 string const& UrlParams::get(string const& paramName) const {
-    if (auto it = params_.find(paramName); it != params_.end()) {
+    if (auto it = find(paramName); it != end()) {
         return it->second;
     }
     Runtime("unknown url query parameter`s name: '%s'", paramName);
@@ -20,7 +23,7 @@ string const& UrlParams::get(string const& paramName) const {
 
 
 string const& UrlParams::get(string const& paramName, string defualtValue) const {
-    if (auto it = params_.find(paramName); it != params_.end()) {
+    if (auto it = find(paramName); it != end()) {
         return it->second;
     }
     defaultValuesBuff.emplace_back(move(defualtValue));

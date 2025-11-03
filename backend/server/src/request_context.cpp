@@ -2,10 +2,9 @@
 #include "../headers/request.hpp"
 
 using namespace std;
-using boost::urls::url;
 
 RequestContext::RequestContext(Request const& req)
-    : urlParams_{url{req.target()}}
+    : urlParams_{req.target()}
 {}
 
 
@@ -51,6 +50,11 @@ set<string>& RequestContext::userRights() noexcept {
 
 string RequestContext::urlParam(string const& paramName) const {
     return urlParams_.get(paramName);
+}
+
+
+string const& RequestContext::urlParam(string const& paramName, string default_) const {
+    return urlParams_.get(paramName, default_);
 }
 
 
