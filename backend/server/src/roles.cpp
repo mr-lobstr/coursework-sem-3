@@ -3,6 +3,7 @@
 
 using namespace std;
 using namespace pqxx;
+using json = nlohmann::json;
 
 METADATA(Roles) {
     .entityName = "role",
@@ -75,4 +76,10 @@ Role const& Role::byName(string_view name) {
         return res;
     }();
     return *idToName.at(string{name});
+}
+
+
+void to_json(json& j, Role const& role) {
+    j["id"] = role.id();
+    j["name"] = role.name();
 }

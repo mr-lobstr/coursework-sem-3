@@ -1,6 +1,7 @@
 compiler=g++
 flags= -c -g -std=c++17
-libs= -lm -lboost_system -lboost_url -lpqxx
+libs= -lm -lboost_system -lboost_url -lpqxx -lssl -lcrypto
+paths= -I../
 result=back
 
 sources_dir=server/src
@@ -11,6 +12,7 @@ other_sources=\
 	authorization_methods.cpp\
 	rights.cpp\
 	routes.cpp\
+	auth.cpp\
 	main.cpp
 
 other_headers=\
@@ -27,5 +29,5 @@ $(result): $(objects)
 
 $(objects_dir)/%.o: %.cpp $(headers)
 	@mkdir -p $(dir $@)
-	$(compiler) $(flags) $< -o $@
+	$(compiler) $(flags) $(paths) $< -o $@
 

@@ -23,6 +23,7 @@ class Insert;
 class Set;
 class Runtime;
 class Order;
+class Func;
 
 class Listener;
 class Server;

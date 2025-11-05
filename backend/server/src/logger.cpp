@@ -5,6 +5,7 @@
 #include "../headers/utils.hpp"
 #include "../headers/runtime_error.hpp"
 #include "../headers/format_literal.hpp"
+#include "../headers/app.hpp"
 
 using namespace std;
 using namespace std::chrono;
@@ -56,11 +57,29 @@ void Logger::log(format const& fmt) {
 }
 
 
-void Logger::operator()(string_view str) {
-    log(str);
+void log(string_view str) {
+    App::logger().log(str);
 }
 
 
-void Logger::operator()(format const& fmt) {
-    log(fmt);
+void log(format fmt) {
+    App::logger().log(fmt);
+}
+
+
+LogGuard::LogGuard(string_view str)
+    : logMess_{str}
+{}
+
+
+LogGuard::LogGuard(format fmt)
+    : logMess_{fmt.str()}
+{}
+
+
+LogGuard::~LogGuard() noexcept
+try {
+    log(logMess_);
+} catch(...) {
+    terminate();
 }

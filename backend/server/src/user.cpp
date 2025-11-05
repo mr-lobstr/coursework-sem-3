@@ -119,6 +119,7 @@ string User::password() const {
 
 User& User::password(string_view pass) {
     set("password", pass);
+    passwordStatus("set_user");
     passwordRehash();
     return *this;
 }

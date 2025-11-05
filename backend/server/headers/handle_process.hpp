@@ -6,6 +6,7 @@
 #include <string_view>
 #include <functional>
 #include "fwd_declare.hpp"
+#include "roles.hpp"
 
 class HandleProcess {
     using Authorize = std::function<void(Request&, Transaction&)>;
@@ -20,12 +21,14 @@ public:
     HandleProcess& authorize(Authorize);
     HandleProcess& right(std::string_view, RightChecker);
     HandleProcess& roleRight(std::string_view);
+    HandleProcess& roleRight(Role const&);
     HandleProcess& logic(Logic);
     HandleProcess& catchSqlErr(SqlErrorHandler);
     
     Response operator()(Request&, Transaction&) const;
 
 private:
+    void authorize(Request&, Transaction&) const;
     void checkRights(Request&, Transaction&) const;
     Response logic(Request&, Transaction&) const;
 

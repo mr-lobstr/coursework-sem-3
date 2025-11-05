@@ -10,14 +10,10 @@ using boost::asio::make_strand;
 using boost::asio::socket_base;
 
 
-#define FAIL_IF(ec, what)                       \
-    if (ec) {                                   \
-        App::log()(                             \
-            "listener error: fail %s: %s"_fmt   \
-            % (what)                            \
-            % ec.message()                      \
-        );                                      \
-        return;                                 \
+#define FAIL_IF(ec, what)                                           \
+    if (ec) {                                                       \
+        log("listener error: fail %s: %s", (what), ec.message());   \
+        return;                                                     \
     }
 
 
@@ -63,9 +59,7 @@ void Listener::do_accept() {
 
 void Listener::on_accept(err_code ec, tcp::socket socket) {
     if(ec) {
-        App::log()(
-            "listener error: fail accept: %s"_fmt % ec.message()
-        );
+        log("listener error: fail accept: %s", ec.message());
     } else {
         make_shared<SessionHTTP>(
             move(socket)

@@ -48,16 +48,15 @@ void SessionHTTP::on_read(ECode ec) {
         return do_close();
     }
     if (ec) {
-        App::log()(
-            "http session error: fail read: %s"_fmt % ec.message()
-        );
+        log("http session error: fail read: %s", ec.message());
     }
 
     do_write(App::app().handler().handle(request_));
 }
 
 void SessionHTTP::do_write(message_generator&& resp) {
-    bool keep_alive = resp.keep_alive();
+    // bool keep_alive = resp.keep_alive();
+    bool keep_alive = false;
 
     async_write(
         stream_,
@@ -70,9 +69,7 @@ void SessionHTTP::do_write(message_generator&& resp) {
 
 void SessionHTTP::on_write(bool keep_alive, ECode ec) {
     if(ec) {
-        App::log()(
-            "http session error: fail write: %s"_fmt % ec.message()
-        );
+        log("http session error: fail write: %s", ec.message());
     }
     if(not keep_alive) {
         return do_close();

@@ -9,7 +9,7 @@ Endpoint::Endpoint(Method method, string_view path)
     : method_{method}
     , path_{path}
 {
-    App::log()("create new endpoint: %s %s"_fmt % method % path);
+    log("create new endpoint: %s %s", method, path);
 }
 
 

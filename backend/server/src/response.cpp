@@ -1,3 +1,4 @@
+#include <boost/beast/http/status.hpp>
 #include "../headers/response.hpp"
 
 using namespace boost::beast::http;
@@ -18,9 +19,7 @@ Response::Response(unsigned code)
 Response::Response(json const& j, Code code)
     : Response{code}
 {
-    body(
-        json{{"message", j}}
-    );
+    body(j);
 }
 
 
@@ -54,7 +53,12 @@ Response::Response(Request const& req, json const& j, unsigned code)
 
 
 Response::Response(HttpError const& e)
-    : Response{e.what(), e.code()}
+    : Response {
+        json{
+            {"err", e.what()}
+        },
+        e.code()
+    }
 {}
 
 

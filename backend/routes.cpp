@@ -25,25 +25,17 @@ ColumnsNames publicCols = {
 }
 
 
-ROUTE(POST, "/auth")
-    .authorize(plainLoginPass)
+ROUTE(GET, "/roles")
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            if (ctx.user().passwordStatus() != "set_user") {
-                throw NotEnoughRights{"user must change password"};
-            }
-
-            auto j = ctx.user().toJson();
-            j.erase("password_hash");
-            j.erase("salt");
-
-            return {j};
+            return {txn.roles().getAll()};
         }
     );
 
 
 ROUTE(GET, "/users/:user_id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto userId = ctx.pathParam<int>("user_id");
@@ -57,7 +49,7 @@ ROUTE(GET, "/users/:user_id")
 
 
 ROUTE(GET, "/users")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             Query query = txn.users().select(publicCols);
@@ -99,13 +91,13 @@ ROUTE(GET, "/users")
 
 
 ROUTE(POST, "/users")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             User user = req.jBody();
             user.passwordRehash();
-            user.passwordStatus("set_admin");            
+            user.passwordStatus("set_admin");         
             
             auto id = txn.users().post(user);
             return {{{"id", id}}, 201};
@@ -130,7 +122,7 @@ ROUTE(POST, "/users")
 
 
 ROUTE(PUT, "/users/:user_id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -157,7 +149,7 @@ ROUTE(PUT, "/users/:user_id")
 
 
 ROUTE(DELETE, "/users/:user_id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -186,7 +178,7 @@ ROUTE(DELETE, "/users/:user_id")
 
 
 ROUTE(PATCH, "/password")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             User user = req.jBody();
@@ -203,7 +195,7 @@ ROUTE(PATCH, "/password")
 
 
 ROUTE(DELETE, "/users/:user_id/password")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -218,7 +210,7 @@ ROUTE(DELETE, "/users/:user_id/password")
     );
 
 ROUTE(GET, "/faculties/:faculty_id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto facultyId = ctx.pathParam<int>("faculty_id");
@@ -230,7 +222,7 @@ ROUTE(GET, "/faculties/:faculty_id")
 
 
 ROUTE(GET, "/faculties")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             Query query = txn.faculties().get();
@@ -255,7 +247,7 @@ ROUTE(GET, "/faculties")
 
 
 ROUTE(POST, "/faculties")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -274,7 +266,7 @@ ROUTE(POST, "/faculties")
 
 
 ROUTE(PUT, "/faculties/:faculty_id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -295,7 +287,7 @@ ROUTE(PUT, "/faculties/:faculty_id")
 
 
 ROUTE(DELETE, "/faculties/:faculty_id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -322,7 +314,7 @@ ROUTE(DELETE, "/faculties/:faculty_id")
 
 
 ROUTE(GET, "/specializations/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("id");
@@ -334,7 +326,7 @@ ROUTE(GET, "/specializations/:id")
 
 
 ROUTE(GET, "/specializations")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             Query query = txn.specializations().get();
@@ -362,7 +354,7 @@ ROUTE(GET, "/specializations")
 
 
 ROUTE(POST, "/specializations")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -381,7 +373,7 @@ ROUTE(POST, "/specializations")
 
 
 ROUTE(PUT, "/specializations/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -402,7 +394,7 @@ ROUTE(PUT, "/specializations/:id")
 
 
 ROUTE(DELETE, "/specializations/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -429,7 +421,7 @@ ROUTE(DELETE, "/specializations/:id")
 
 
 ROUTE(GET, "/groups/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("id");
@@ -441,7 +433,7 @@ ROUTE(GET, "/groups/:id")
 
 
 ROUTE(GET, "/groups")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             Query query = txn.groups().get();
@@ -466,7 +458,7 @@ ROUTE(GET, "/groups")
 
 
 ROUTE(POST, "/groups")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -495,7 +487,7 @@ ROUTE(POST, "/groups")
 
 
 ROUTE(PUT, "/groups/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -516,7 +508,7 @@ ROUTE(PUT, "/groups/:id")
 
 
 ROUTE(DELETE, "/groups/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -546,7 +538,7 @@ ROUTE(DELETE, "/groups/:id")
 
 
 ROUTE(GET, "/subjects/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("id");
@@ -558,7 +550,7 @@ ROUTE(GET, "/subjects/:id")
 
 
 ROUTE(GET, "/subjects")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             Query query = txn.subjects().get();
@@ -583,7 +575,7 @@ ROUTE(GET, "/subjects")
 
 
 ROUTE(POST, "/subjects")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -602,7 +594,7 @@ ROUTE(POST, "/subjects")
 
 
 ROUTE(PUT, "/subjects/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -623,7 +615,7 @@ ROUTE(PUT, "/subjects/:id")
 
 
 ROUTE(DELETE, "/subjects/:id")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
@@ -654,7 +646,7 @@ namespace {
 auto getUserDataFor(Role const& role) {
     return [&] (Request& req, Context& ctx, Transaction& txn) -> Response {
         auto userId = ctx.pathParam<int>("user_id");
-        auto tableName = role.name() + "_data";
+        auto tableName = role.name() + "s_data";
 
         auto data = txn.select()
             .from(tableName)
@@ -669,7 +661,7 @@ auto getUserDataFor(Role const& role) {
 auto postUserDataFor(Role const& role) {
     return [&] (Request& req, Context& ctx, Transaction& txn) -> Response {
         auto userId = ctx.pathParam<int>("user_id");
-        auto tableName = role.name() + "_data";
+        auto tableName = role.name() + "s_data";
 
         auto [colNames, params] = DataView{
             req.jBody()
@@ -693,7 +685,7 @@ auto postUserDataFor(Role const& role) {
 auto putUserDataFor(Role const& role) {
     return [&] (Request& req, Context& ctx, Transaction& txn) -> Response {
         auto userId = ctx.pathParam<int>("user_id");
-        auto tableName = role.name() + "_data";
+        auto tableName = role.name() + "s_data";
 
         auto [colNames, params] = DataView{
             req.jBody()
@@ -715,7 +707,7 @@ auto putUserDataFor(Role const& role) {
 auto deleteUserDataFor(Role const& role) {
     return [&] (Request& req, Context& ctx, Transaction& txn) -> Response {
         auto userId = ctx.pathParam<int>("user_id");
-        auto tableName = role.name() + "_data";
+        auto tableName = role.name() + "s_data";
 
         txn.delete_(tableName)
             .where("user_id = $1")
@@ -750,75 +742,198 @@ auto postStudDataSqlErr = [] (Request& req, string_view errCode) {
 
 
 ROUTE(GET, "/admins/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(getUserDataFor(Role::admin));
 
 
 ROUTE(GET, "/teachers/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(getUserDataFor(Role::teacher));
 
 
 ROUTE(GET, "/students/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .logic(getUserDataFor(Role::student));
 
 
 ROUTE(POST, "/admins/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(postUserDataFor(Role::admin))
     .catchSqlErr(checkForeignKey);
 
 
 ROUTE(POST, "/teachers/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(postUserDataFor(Role::teacher))
     .catchSqlErr(checkForeignKey);
 
 
 ROUTE(POST, "/students/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(postUserDataFor(Role::student))
     .catchSqlErr(postStudDataSqlErr);
 
 
 ROUTE(PUT, "/admins/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(putUserDataFor(Role::admin))
     .catchSqlErr(checkForeignKey);
 
 
 ROUTE(PUT, "/teachers/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(putUserDataFor(Role::teacher))
     .catchSqlErr(checkForeignKey);
 
 
 ROUTE(PUT, "/students/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(putUserDataFor(Role::student))
     .catchSqlErr(postStudDataSqlErr); 
 
 
 ROUTE(DELETE, "/admins/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(deleteUserDataFor(Role::admin));
 
 
 ROUTE(DELETE, "/teachers/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(deleteUserDataFor(Role::teacher));
 
 
 ROUTE(DELETE, "/students/:user_id/data")
-    .authorize(plainLoginPass)
+    .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(deleteUserDataFor(Role::student));
+
+
+#include "./server/headers/course.hpp"
+
+ROUTE(GET, "/courses/:course_id")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("course_id");
+            return {
+                txn.courses().getById(id)
+            };
+        }
+    );
+
+
+ROUTE(GET, "/courses")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            Query query = txn.courses().get();
+            params params{};
+
+            if (auto like = ctx.urlParam("like", ""s); like != "") {
+                query.add().where("name LIKE '%' || $1 || '%'");
+                params.append(like);
+            }
+
+            if (auto column = ctx.urlParam("sort", ""s); column != "") {
+                auto order = ctx.urlParam("sort_order", "ASC"s);
+                query.add().order("$+", order);
+                params.append(column);
+            }
+
+            return {
+                Courses::toEntities(query(params))
+            };
+        }
+    );
+
+
+ROUTE(POST, "/courses")
+    .authorize(checkAccessToken)
+    .roleRight("teacher")
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            Course course = req.jBody();
+            course.authorId(ctx.user().id());
+            
+            auto id = txn.courses().post(course);
+            return {{{"id", id}}, 201};
+        }
+    ).catchSqlErr( 
+        [] (Request& req, string_view errCode) {
+            if (errCode == "23505") {
+                throw Conflict {
+                    "course with this name already exist"
+                };
+            }
+        }
+    );
+
+
+bool courseAuthor(Request& req, Transaction& txn) {
+    auto& ctx = req.context();
+    if (ctx.user().role().id() != Role::teacher.id()) {
+        return false;
+    }
+
+    auto id = ctx.pathParam<int>("course_id");
+    auto course = txn.courses().getById(id);
+
+    return ctx.user().id() == course.authorId();
+} 
+
+
+ROUTE(PUT, "/courses/:course_id")
+    .authorize(checkAccessToken)
+    .right("course_author", courseAuthor)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("course_id");
+            txn.courses().update(id, req.jBody());
+
+            return {200};
+        }
+    ).catchSqlErr(
+        [] (Request& req, string_view errCode) {
+            if (errCode == "23505") {
+                throw Conflict {
+                    "course with this name already exist"
+                };
+            }
+        }
+    );    
+
+
+ROUTE(DELETE, "/courses/:course_id")
+    .authorize(checkAccessToken)
+    .right("course_author", courseAuthor)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("id");
+            auto cascade = ctx.urlParam("cascase", "no"s);
+
+            if (cascade == "yes") {
+                txn.courses().deleteCascade(id);
+            } else {
+                txn.courses().delete_(id);
+            }
+            
+            return {200};
+        }
+    ).catchSqlErr(
+        [] (Request& req, string_view errCode) {
+            if (errCode == "23505") {
+                throw Conflict {
+                    "fail delete, there are related to him"
+                    "groups, teachers, subjects or tests"
+                };
+            }
+        }
+    );

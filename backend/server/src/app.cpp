@@ -14,13 +14,13 @@ App& App::app() {
 
 
 void App::dbConfig(DBConfig const& cfg) {
-    log()("set database config");
+    log("set database config");
     dbConfig_ = cfg;
 }
 
 
 void App::config(AppConfig const& cfg) {
-    log()("set application config");
+    log("set application config");
     config_ = cfg;
 }
 
@@ -56,13 +56,15 @@ Handler const& App::handler() {
 }
 
 
-Logger& App::log() {
+Logger& App::logger() {
     return App::app().logger_;
 }
 
 
 void App::run() {
-    log()("application run");
+    log("application run");
+    LogGuard guard {"application stop"};
+
     logger_.logFile(config_.logFile);
     logger_.run();
 
@@ -76,7 +78,7 @@ void App::run() {
 connection& App::dbConnection() const {
     thread_local auto conn = [this] {
         connection conn{dbConfig_.connectionParams()};
-        log()("new database connection");
+        log("new database connection");
 
         for (auto prep : preps) {
             prep(conn);
@@ -94,7 +96,7 @@ Transaction App::newTransaction() const {
 
 void App::createRoot() {
     auto txn = newTransaction();
-    auto users = txn.users().getWhere(R"(login='root')");
+    auto users = txn.users().getWhere("login='root'");
 
     if (users.size() == 1) {
         return;
@@ -111,8 +113,8 @@ void App::createRoot() {
 
     try {
         txn.users().post(root);
-        log()("admin user created");
+        log("admin user created");
     } catch (exception const& e) {
-        log()("create admin user failed: %s"_fmt % e.what());
+        log("create admin user failed: %s", e.what());
     }
 }

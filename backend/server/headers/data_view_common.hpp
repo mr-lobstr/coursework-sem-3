@@ -4,20 +4,20 @@
 #include <vector>
 #include <string>
 #include <pqxx/params>
-#include "runtime_error.hpp"
+#include "http_errors.hpp"
 
 using ColumnsNames = std::vector<std::string>;
 using ColNamesAndParams = std::pair<ColumnsNames, pqxx::params>;
 
 struct UnknownField
-    : public Runtime
+    : public BadRequest
 {
     explicit
     UnknownField(std::string_view sourceType, std::string_view fieldName)
-        : Runtime{
-            R"(unknown field in object data (%s): "%s")"
-            , sourceType
+        : BadRequest{
+            "field '%s' not found, object type: %s"
             , fieldName
+            , sourceType
         }
     {}
 };

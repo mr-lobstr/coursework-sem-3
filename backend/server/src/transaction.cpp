@@ -54,3 +54,8 @@ Groups Transaction::groups() {
 Subjects Transaction::subjects() {
     return {&txn_};
 }
+
+
+Courses Transaction::courses() {
+    return {&txn_};
+}

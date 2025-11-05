@@ -71,17 +71,20 @@ string QueryBase::popSemicolon() const && {
 
 result QueryBase::operator()(params params) {
     setPlaceholders(query_);
-    App::log()("execution query '%s'"_fmt % query_);
+    log("execution query '%s'", query_);
     auto res =  work().exec_params(query_, params);
-    App::log()("%s lines recivied"_fmt % res.size());
+
+    log("%s lines recivied", res.size());
     return res;
 }
 
 
 result::reference QueryBase::exec1(params params) {
-    App::log()("execution query '%s'"_fmt % query_);
+    setPlaceholders(query_);
+    log("execution query '%s'", query_);
     auto res =  work().exec_params1(query_, params);
-    App::log()("one line recivied");
+
+    log("one line recivied");
     return res;
 }
 
@@ -90,7 +93,7 @@ work& QueryBase::work() {
     if (pWork) {
         return *pWork;
     }
-    Runtime("for query '%s', transaction object is not specified", query_);
+    Runtime{"for query '%s', transaction object is not specified", query_};
 }
 
 

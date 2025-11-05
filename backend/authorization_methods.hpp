@@ -5,5 +5,7 @@
 #include "server/headers/transaction.hpp"
 
 void plainLoginPass(Request&, Transaction&);
+void checkAccessToken(Request&, Transaction&);
+void checkRefreshToken(Request&, Transaction&);
 
 #endif

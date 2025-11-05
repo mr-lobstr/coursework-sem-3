@@ -48,18 +48,23 @@ HandleProcess& HandleProcess::catchSqlErr(SqlErrorHandler f) {
 
 
 Response HandleProcess::operator()(Request& req, Transaction& txn) const {
-    App::log()("authorize...");
-    authorize_(req, txn);
-    App::log()(
-        "authorized user with id=%s"_fmt
-        % req.context().user().id()
-    );
-    
-    checkRights(req, txn);
-    
-    
+    authorize(req, txn);    
+    checkRights(req, txn);  
     return logic(req, txn);
+}
 
+
+void HandleProcess::authorize(Request& req, Transaction& txn) const {
+    if (not authorize_) {
+        return;
+    }
+
+    log("authorize...");
+    authorize_(req, txn);
+    log(
+        "authorized user with id=%s"
+      , req.context().user().id()
+    );
 }
 
 
@@ -85,8 +90,7 @@ void HandleProcess::checkRights(Request& req, Transaction& txn) const {
         return;
     }
 
-    App::log()("check user rights...");
-    
+    log("check user rights...");
     auto& userRights = req.context().userRights();
 
     for (auto& [right, check] : rights_) {
@@ -97,24 +101,17 @@ void HandleProcess::checkRights(Request& req, Transaction& txn) const {
     if (userRights.empty()) {
         throw NotEnoughRights{};
     }
-    App::log()("user rights: %s"_fmt % rightsToStr(userRights));
+
+    log("user rights: %s", rightsToStr(userRights));
 }
 
 
 Response HandleProcess::logic(Request& req, Transaction& txn) const
 try {
-    App::log()("logic start...");
-
+    log("logic start...");
     auto resp = logic_(req, req.context(), txn);
     resp.data(req);
-
-    App::log()(
-        "request successfully processed, "
-        "result code: %s, "
-        "payload size: %s"_fmt
-        % resp.result()
-        % *resp.payload_size()
-    );
+    log("logic completed");
 
     return resp;
 } catch (sql_error const& e) {

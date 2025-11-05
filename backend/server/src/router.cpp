@@ -38,7 +38,7 @@ try {
         % path
         % e.what();
 
-    App::log()(mess);
+    log(mess);
     throw Runtime{mess};
 }
 

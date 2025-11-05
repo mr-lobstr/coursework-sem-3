@@ -25,5 +25,6 @@
 #define GET Method::get
 #define PATCH Method::patch
 #define DELETE Method::delete_
+#define OPTIONS Method::options
 
 #endif

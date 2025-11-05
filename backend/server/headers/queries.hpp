@@ -56,6 +56,7 @@ struct Select: public QueryBase {
     TEMPLATE_AND_BASE_CONSTRUCTOR(Select, select)
     
     using QueryBase::from;
+    using QueryBase::func;
 };
 
 struct From: public QueryBase {
@@ -83,6 +84,11 @@ struct Values: public QueryBase {
 
 struct Returning: public QueryBase {
     TEMPLATE_AND_BASE_CONSTRUCTOR(Returning, returning)
+};
+
+
+struct Func: public QueryBase {
+    TEMPLATE_AND_BASE_CONSTRUCTOR(Func, func)
 };
 
 struct Query: QueryBase {

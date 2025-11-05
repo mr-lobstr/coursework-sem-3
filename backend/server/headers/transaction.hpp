@@ -9,6 +9,7 @@
 #include "group.hpp"
 #include "subject.hpp"
 #include "specialization.hpp"
+#include "course.hpp"
 
 class Transaction {
 public:
@@ -45,6 +46,29 @@ public:
     Specializations specializations();
     Groups groups();
     Subjects subjects();
+    Courses courses();
+
+    auto func(std::string_view funcName) {
+        return
+        [this, fName = std::string{funcName}]
+        (auto&&... args) {
+            return select()
+                .func(fName, sizeof(args)...)(
+                    std::forward<decltype(args)>(args)...
+                );
+        };
+    }
+
+    auto selectFunc(ColumnsNames const& colNames, std::string_view funcName) {
+        return
+        [&, this, fName = std::string{funcName}]
+        (auto&&... args) {
+            return select(colNames)
+                .func(fName, sizeof(args)...)(
+                    std::forward<decltype(args)>(args)...
+                );
+        };
+    }
 
 private:
     pqxx::work txn_;

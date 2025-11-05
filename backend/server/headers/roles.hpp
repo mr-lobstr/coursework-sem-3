@@ -35,4 +35,6 @@ private:
 
 using Roles = Table<Role>;
 
+void to_json(nlohmann::json&, Role const&);
+
 #endif

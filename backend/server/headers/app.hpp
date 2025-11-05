@@ -31,10 +31,9 @@ public:
 
 public:
     static App& app();
-
     static Router& router();
     static Handler const& handler();
-    static Logger& log();
+    static Logger& logger();
 
 private:
     App() noexcept = default;
