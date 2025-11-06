@@ -192,6 +192,43 @@
     margin-top: 10px;
 }
 
+.link-like {
+    color: #2563eb;
+    cursor: pointer;
+    text-decoration: underline;
+    transition: color 0.2s ease;
+}
+
+.link-like:hover {
+    color: #1d4ed8;
+}
+
+.input-with-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.input-with-button input {
+    flex: 1;
+}
+
+.edit-icon-btn {
+    border: none;
+    background-color: #e5e7eb;
+    color: #111827;
+    border-radius: 6px;
+    padding: 6px 8px;
+    cursor: pointer;
+    font-size: 16px;
+    transition: background-color 0.2s ease;
+}
+
+.edit-icon-btn:hover {
+    background-color: #d1d5db;
+}
+
+
 @keyframes appear {
     from {
         transform: scale(0.95);
@@ -201,4 +238,26 @@
         transform: scale(1);
         opacity: 1;
     }
+}
+
+.input-with-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.edit-small-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: #2563eb;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    transition: color 0.2s ease;
+}
+
+.edit-small-btn:hover {
+    color: #1d4ed8;
 }

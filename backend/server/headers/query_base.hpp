@@ -88,6 +88,9 @@ protected:
     Func&& func(std::string_view, unsigned argsCnt = 0) &&;
     Func func(std::string_view, unsigned argsCnt = 0) &;
 
+    Func&& fromFunc(std::string_view, unsigned argsCnt = 0) &&;
+    Func fromFunc(std::string_view, unsigned argsCnt = 0) &;
+
 protected:
     template <class T> T&& to() &;
 

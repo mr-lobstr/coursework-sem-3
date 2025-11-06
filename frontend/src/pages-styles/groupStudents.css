@@ -1,0 +1,74 @@
+.group-students-container {
+    padding: 80px 40px;
+    max-width: 700px;
+    margin: 0 auto;
+    text-align: left;
+}
+
+.group-students-title {
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 20px;
+    color: #1e3a8a;
+    cursor: pointer;
+    transition: color 0.2s ease;
+}
+
+.group-students-title:hover {
+    color: #2563eb;
+    text-decoration: underline;
+}
+
+.group-students-list {
+    background-color: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.group-student-item {
+    font-size: 16px;
+    color: #111827;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    transition: background-color 0.2s ease;
+}
+
+.group-student-item:hover {
+    background-color: #eff6ff;
+}
+
+.student-index {
+    color: #6b7280;
+    width: 28px;
+    text-align: right;
+}
+
+.student-name {
+    font-weight: 500;
+}
+
+.group-students-empty {
+    text-align: center;
+    color: #6b7280;
+    font-style: italic;
+    padding: 10px;
+}
+
+.group-students-error {
+    color: #991b1b;
+    background-color: #fee2e2;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    padding: 12px;
+    max-width: 600px;
+    margin: 80px auto;
+    text-align: center;
+    font-weight: 500;
+}

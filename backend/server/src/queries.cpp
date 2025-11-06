@@ -261,7 +261,7 @@ Order QueryBase::order(ColumnsAndOrders const& cols) & {
 
 Func&& QueryBase::func(string_view funcName, unsigned argsCnt) && {
     add(
-        "%s(%s)"_fmt
+        "SELECT %s(%s)"_fmt
         % funcName
         % placeholdersList(argsCnt)
     );
@@ -270,6 +270,22 @@ Func&& QueryBase::func(string_view funcName, unsigned argsCnt) && {
 
 
 Func QueryBase::func(string_view funcName, unsigned argsCnt) & {
+    QueryBase tmp{*this};
+    return move(tmp).func(funcName, argsCnt);
+}
+
+
+Func&& QueryBase::fromFunc(string_view funcName, unsigned argsCnt) && {
+    add(
+        "FROM %s(%s)"_fmt
+        % funcName
+        % placeholdersList(argsCnt)
+    );
+    return to<Func>();
+}
+
+
+Func QueryBase::fromFunc(string_view funcName, unsigned argsCnt) & {
     QueryBase tmp{*this};
     return move(tmp).func(funcName, argsCnt);
 }

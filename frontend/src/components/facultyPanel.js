@@ -4,8 +4,8 @@ import { deleteFaculty } from '../api/faculties';
 import FacultyEditPanel from './facultyEditPanel';
 import '../components-styles/facultyPanel.css';
 
-export default function FacultyPanel({ item, onClose, onUpdated }) {
-    const faculty = item; // теперь получаем из универсального пропа
+export default function FacultyPanel({ item, onClose, onUpdated, readOnly = false }) {
+    const faculty = item;
     const { user } = useAuth();
     const [showEdit, setShowEdit] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
@@ -17,12 +17,13 @@ export default function FacultyPanel({ item, onClose, onUpdated }) {
             onUpdated && onUpdated();
             onClose();
         } catch (err) {
-            setError(err.message);
-            setConfirmDelete(true);
+            if (!readOnly) {
+                setError(err.message);
+                setConfirmDelete(true);
+            }
         }
     };
 
-    // 👇 функция, которая закрывает обе панели
     const handleCloseAll = () => {
         setShowEdit(false);
         onClose();
@@ -32,10 +33,10 @@ export default function FacultyPanel({ item, onClose, onUpdated }) {
         return (
             <FacultyEditPanel
                 faculty={faculty}
-                onClose={handleCloseAll} // закрываем обе панели при отмене
+                onClose={handleCloseAll}
                 onSaved={() => {
-                    onUpdated && onUpdated(); // обновляем список
-                    handleCloseAll();          // и закрываем обе панели
+                    onUpdated && onUpdated();
+                    handleCloseAll();
                 }}
             />
         );
@@ -56,7 +57,8 @@ export default function FacultyPanel({ item, onClose, onUpdated }) {
                     </div>
                 )}
 
-                {user?.role_id && (
+                {/* Кнопки действий только если НЕ readOnly */}
+                {!readOnly && user?.role_id && (
                     <div className="faculty-actions">
                         <button
                             className="faculty-edit"
@@ -73,7 +75,8 @@ export default function FacultyPanel({ item, onClose, onUpdated }) {
                     </div>
                 )}
 
-                {confirmDelete && (
+                {/* Подтверждение и ошибки — тоже скрываем в readOnly */}
+                {!readOnly && confirmDelete && (
                     <div className="faculty-confirm">
                         <p>Существуют связанные группы. Всё равно удалить?</p>
                         <div className="faculty-confirm-buttons">
@@ -93,7 +96,7 @@ export default function FacultyPanel({ item, onClose, onUpdated }) {
                     </div>
                 )}
 
-                {error && !confirmDelete && (
+                {!readOnly && error && !confirmDelete && (
                     <div className="faculty-error">{error}</div>
                 )}
             </div>

@@ -52,19 +52,19 @@ public:
         return
         [this, fName = std::string{funcName}]
         (auto&&... args) {
-            return select()
-                .func(fName, sizeof(args)...)(
+            return Query{txn_}
+                .func(fName, sizeof...(args))(
                     std::forward<decltype(args)>(args)...
                 );
         };
     }
 
-    auto selectFunc(ColumnsNames const& colNames, std::string_view funcName) {
+    auto selectFunc(std::string_view funcName, ColumnsNames const& colNames = {}) {
         return
         [&, this, fName = std::string{funcName}]
         (auto&&... args) {
             return select(colNames)
-                .func(fName, sizeof(args)...)(
+                .fromFunc(fName, sizeof...(args))(
                     std::forward<decltype(args)>(args)...
                 );
         };

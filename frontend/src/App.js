@@ -8,6 +8,10 @@ import PasswordChange from './pages/passwordChange';
 import Home from './pages/home';
 import Sidebar from './components/sidebar';
 import Specializations from './pages/specializations';
+import Groups from './pages/groups';
+import GroupStudentsPage from './pages/groupStudents';
+import Admins from './pages/admins';
+
 
 function PrivateRoute({ children }) {
     const { user } = useAuth();
@@ -48,13 +52,13 @@ function AppContent() {
                     }
                 />
                 <Route
-    path="/specializations"
-    element={
-        <PrivateRoute>
-            <Specializations />
-        </PrivateRoute>
-    }
-/>
+                    path="/specializations"
+                    element={
+                        <PrivateRoute>
+                            <Specializations />
+                        </PrivateRoute>
+                    }
+                />
                 <Route
                     path="/"
                     element={
@@ -64,13 +68,39 @@ function AppContent() {
                     }
                 />
                 <Route
-    path="/faculties"
-    element={
-        <PrivateRoute>
-            <Home />
-        </PrivateRoute>
-    }
-/>
+                    path="/faculties"
+                    element={
+                        <PrivateRoute>
+                            <Home />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+                    path="/groups"
+                    element={
+                        <PrivateRoute>
+                            <Groups />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+                    path="/admins"
+                    element={
+                        <PrivateRoute>
+                            <Admins />
+                        </PrivateRoute>
+                    }
+                />
+
+                <Route
+                    path="/groups/:id/students"
+                    element={
+                        <PrivateRoute>
+                            <GroupStudentsPage readOnly />
+                        </PrivateRoute>
+                    }
+                />
+
                 <Route path="*" element={<Navigate to="/login" replace />} />
             </Routes>
         </>

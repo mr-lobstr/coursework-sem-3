@@ -79,8 +79,7 @@ ROUTE(GET, "/users")
 
             if (auto column = ctx.urlParam("sort", ""s); column != "") {
                 auto order = ctx.urlParam("sort_order", "ASC"s);
-                query.add().order("$+", order);
-                params.append(column);
+                query.add().order(column, order);
             }
 
             return {
@@ -342,8 +341,7 @@ ROUTE(GET, "/specializations")
 
             if (auto column = ctx.urlParam("sort", ""s); column != "") {
                 auto order = ctx.urlParam("sort_order", "ASC"s);
-                query.add().order("$+", order);
-                params.append(column);
+                query.add().order(column, order);
             }
 
             return {
@@ -446,8 +444,7 @@ ROUTE(GET, "/groups")
 
             if (auto column = ctx.urlParam("sort", ""s); column != "") {
                 auto order = ctx.urlParam("sort_order", "ASC"s);
-                query.add().order("$+", order);
-                params.append(column);
+                query.add().order(column, order);
             }
 
             return {
@@ -540,7 +537,7 @@ ROUTE(GET, "/groups/:group_id/students")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("group_id");
-            auto res = txn.func("get_students_by_group")(id);
+            auto res = txn.selectFunc("get_students_by_group")(id);
             
             return {
                 Users::toEntities(res)
@@ -575,8 +572,7 @@ ROUTE(GET, "/subjects")
 
             if (auto column = ctx.urlParam("sort", ""s); column != "") {
                 auto order = ctx.urlParam("sort_order", "ASC"s);
-                query.add().order("$+", order);
-                params.append(column);
+                query.add().order(column, order);
             }
 
             return {
@@ -856,8 +852,7 @@ ROUTE(GET, "/courses")
 
             if (auto column = ctx.urlParam("sort", ""s); column != "") {
                 auto order = ctx.urlParam("sort_order", "ASC"s);
-                query.add().order("$+", order);
-                params.append(column);
+                query.add().order(column, order);
             }
 
             return {
@@ -956,7 +951,7 @@ ROUTE(GET, "/courses/:course_id/groups")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("course_id");
-            auto res = txn.func("get_groups_by_course")(id);
+            auto res = txn.selectFunc("get_groups_by_course")(id);
             
             return {
                 Courses::toEntities(res)
@@ -970,7 +965,7 @@ ROUTE(GET, "/courses/:course_id/teachers")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("course_id");
-            auto res = txn.func("get_teachers_by_course")(id);
+            auto res = txn.selectFunc("get_teachers_by_course")(id);
             
             return {
                 Users::toEntities(res)
@@ -984,7 +979,7 @@ ROUTE(GET, "/teachers/:user_id/courses")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("user_id");
-            auto res = txn.func("get_courses_by_teacher")(id);
+            auto res = txn.selectFunc("get_courses_by_teacher")(id);
             
             return {
                 Courses::toEntities(res)
@@ -998,7 +993,7 @@ ROUTE(GET, "/teachers/:user_id/subjects")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("user_id");
-            auto res = txn.func("get_subjects_by_teacher")(id);
+            auto res = txn.selectFunc("get_subjects_by_teacher")(id);
             
             return {
                 Subjects::toEntities(res)

@@ -12,6 +12,16 @@ export const getFaculties = async (params = {}) => {
     }
 };
 
+export const getFacultyById = async (id) => {
+    try {
+        const response = await api.get(`/faculties/${id}`);
+        return response.data;
+    } catch (err) {
+        console.error(`Ошибка при получении факультета ${id}:`, err.message);
+        throw new Error('Не удалось загрузить данные факультета');
+    }
+};
+
 export const updateFaculty = async (facultyId, facultyData) => {
     try {
         const response = await api.put(`/faculties/${facultyId}`, facultyData);
