@@ -1,10 +1,12 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LayoutProvider } from './context/LayoutContext';
 
 import Login from './pages/login';
 import Profile from './pages/profile';
 import PasswordChange from './pages/passwordChange';
 import Home from './pages/home';
+import Sidebar from './components/sidebar';
 
 function PrivateRoute({ children }) {
     const { user } = useAuth();
@@ -18,39 +20,62 @@ function PrivateRoute({ children }) {
     return children;
 }
 
+function AppContent() {
+    const location = useLocation();
+    const hideSidebar =
+        location.pathname === '/login' || location.pathname === '/password-change';
+
+    return (
+        <>
+            {!hideSidebar && <Sidebar />}
+            <Routes>
+                <Route
+                    path="/profile"
+                    element={
+                        <PrivateRoute>
+                            <Profile />
+                        </PrivateRoute>
+                    }
+                />
+                <Route path="/login" element={<Login />} />
+                <Route
+                    path="/password-change"
+                    element={
+                        <PrivateRoute>
+                            <PasswordChange />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+                    path="/"
+                    element={
+                        <PrivateRoute>
+                            <Home />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+    path="/faculties"
+    element={
+        <PrivateRoute>
+            <Home />
+        </PrivateRoute>
+    }
+/>
+                <Route path="*" element={<Navigate to="/login" replace />} />
+            </Routes>
+        </>
+    );
+}
+
 export default function App() {
     return (
         <AuthProvider>
-            <Router>
-                <Routes>
-                    <Route
-                        path="/profile"
-                        element={
-                            <PrivateRoute>
-                               <Profile />
-                            </PrivateRoute>
-                        }
-                    />
-                    <Route path="/login" element={<Login />} />
-                    <Route
-                        path="/password-change"
-                        element={
-                            <PrivateRoute>
-                                <PasswordChange />
-                            </PrivateRoute>
-                        }
-                    />
-                    <Route
-                        path="/"
-                        element={
-                            <PrivateRoute>
-                                <Home />
-                            </PrivateRoute>
-                        }
-                    />
-                    <Route path="*" element={<Navigate to="/login" replace />} />
-                </Routes>
-            </Router>
+            <LayoutProvider>
+                <Router>
+                    <AppContent />
+                </Router>
+            </LayoutProvider>
         </AuthProvider>
     );
 }
