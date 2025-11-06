@@ -7,6 +7,7 @@ import Profile from './pages/profile';
 import PasswordChange from './pages/passwordChange';
 import Home from './pages/home';
 import Sidebar from './components/sidebar';
+import Specializations from './pages/specializations';
 
 function PrivateRoute({ children }) {
     const { user } = useAuth();
@@ -46,6 +47,14 @@ function AppContent() {
                         </PrivateRoute>
                     }
                 />
+                <Route
+    path="/specializations"
+    element={
+        <PrivateRoute>
+            <Specializations />
+        </PrivateRoute>
+    }
+/>
                 <Route
                     path="/"
                     element={

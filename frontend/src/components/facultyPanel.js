@@ -4,7 +4,8 @@ import { deleteFaculty } from '../api/faculties';
 import FacultyEditPanel from './facultyEditPanel';
 import '../components-styles/facultyPanel.css';
 
-export default function FacultyPanel({ faculty, onClose, onUpdated }) {
+export default function FacultyPanel({ item, onClose, onUpdated }) {
+    const faculty = item; // теперь получаем из универсального пропа
     const { user } = useAuth();
     const [showEdit, setShowEdit] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);

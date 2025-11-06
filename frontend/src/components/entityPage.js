@@ -127,16 +127,14 @@ export default function EntityPage({
                 )}
             </div>
 
-            {/* Панель просмотра */}
             {selectedItem && (
                 <ViewPanel
-                    faculty={selectedItem}
+                    item={selectedItem}
                     onClose={handleClosePanel}
                     onUpdated={loadItems}
                 />
             )}
 
-            {/* Панель добавления / редактирования */}
             {showCreatePanel && (
                 <EditPanel
                     onClose={() => setShowCreatePanel(false)}
