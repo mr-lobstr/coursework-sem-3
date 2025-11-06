@@ -1,0 +1,204 @@
+.faculty-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.45);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1500;
+}
+
+.faculty-panel {
+    background-color: #ffffff;
+    border-radius: 14px;
+    padding: 28px 32px 24px 32px;
+    width: 400px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    position: relative;
+    animation: appear 0.25s ease-in-out;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.faculty-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background-color: #f87171;
+    border: none;
+    color: white;
+    border-radius: 50%;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.faculty-close:hover {
+    background-color: #dc2626;
+}
+
+.faculty-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #111827;
+}
+
+.faculty-description {
+    font-size: 15px;
+    color: #374151;
+    background-color: #f9fafb;
+    border-radius: 8px;
+    padding: 8px 12px;
+    line-height: 1.4;
+}
+
+.faculty-empty {
+    color: #9ca3af;
+    font-style: italic;
+}
+
+.faculty-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.faculty-edit,
+.faculty-delete,
+.faculty-save,
+.faculty-cancel {
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 0.2s ease;
+}
+
+.faculty-edit {
+    background-color: #2563eb;
+    color: white;
+}
+.faculty-edit:hover {
+    background-color: #1d4ed8;
+}
+
+.faculty-delete {
+    background-color: #ef4444;
+    color: white;
+}
+.faculty-delete:hover {
+    background-color: #dc2626;
+}
+
+.faculty-save {
+    background-color: #10b981;
+    color: white;
+}
+.faculty-save:hover {
+    background-color: #059669;
+}
+
+.faculty-cancel {
+    background-color: #e5e7eb;
+    color: #111827;
+}
+.faculty-cancel:hover {
+    background-color: #d1d5db;
+}
+
+.faculty-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+.faculty-label {
+    font-size: 14px;
+    font-weight: 500;
+    color: #374151;
+    margin-bottom: 2px;
+}
+
+/* Поля ввода */
+.faculty-form input,
+.faculty-form textarea {
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.faculty-form textarea {
+    resize: vertical;
+}
+
+.faculty-confirm {
+    background-color: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 10px;
+}
+
+.faculty-confirm-buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.confirm-yes {
+    background-color: #dc2626;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+.confirm-yes:hover {
+    background-color: #b91c1c;
+}
+
+.confirm-no {
+    background-color: #e5e7eb;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+.confirm-no:hover {
+    background-color: #d1d5db;
+}
+
+.faculty-error {
+    color: #991b1b;
+    background-color: #fee2e2;
+    border: 1px solid #fecaca;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin-top: 10px;
+}
+
+@keyframes appear {
+    from {
+        transform: scale(0.95);
+        opacity: 0;
+    }
+    to {
+        transform: scale(1);
+        opacity: 1;
+    }
+}

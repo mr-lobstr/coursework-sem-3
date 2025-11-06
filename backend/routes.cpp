@@ -220,6 +220,7 @@ ROUTE(GET, "/faculties/:faculty_id")
         }
     );
 
+#include <iostream>
 
 ROUTE(GET, "/faculties")
     .authorize(checkAccessToken)
@@ -235,8 +236,7 @@ ROUTE(GET, "/faculties")
 
             if (auto column = ctx.urlParam("sort", ""s); column != "") {
                 auto order = ctx.urlParam("sort_order", "ASC"s);
-                query.add().order("$+", order);
-                params.append(column);
+                query.add().order(column, order);
             }
 
             return {
@@ -304,7 +304,7 @@ ROUTE(DELETE, "/faculties/:faculty_id")
         }
     ).catchSqlErr(
         [] (Request& req, string_view errCode) {
-            if (errCode == "23505") {
+            if (errCode == "23503") {
                 throw Conflict {
                     "fail delete, there are related to him subjects"
                 };
@@ -420,11 +420,11 @@ ROUTE(DELETE, "/specializations/:id")
     );
 
 
-ROUTE(GET, "/groups/:id")
+ROUTE(GET, "/groups/:group_id")
     .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            auto id = ctx.pathParam<int>("id");
+            auto id = ctx.pathParam<int>("group_id");
             auto f = txn.groups().getById(id);
 
             return {f};
@@ -486,12 +486,12 @@ ROUTE(POST, "/groups")
     );
 
 
-ROUTE(PUT, "/groups/:id")
+ROUTE(PUT, "/groups/:group_id")
     .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            auto id = ctx.pathParam<int>("id");
+            auto id = ctx.pathParam<int>("group_id");
             txn.groups().update(id, req.jBody());
 
             return {200};
@@ -507,12 +507,12 @@ ROUTE(PUT, "/groups/:id")
     );    
 
 
-ROUTE(DELETE, "/groups/:id")
+ROUTE(DELETE, "/groups/:group_id")
     .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            auto id = ctx.pathParam<int>("id");
+            auto id = ctx.pathParam<int>("group_id");
             auto cascade = ctx.urlParam("cascase", "no"s);
 
             if (cascade == "yes") {
@@ -535,13 +535,25 @@ ROUTE(DELETE, "/groups/:id")
     );
 
 
-
-
-ROUTE(GET, "/subjects/:id")
+ROUTE(GET, "/groups/:group_id/students")
     .authorize(checkAccessToken)
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            auto id = ctx.pathParam<int>("id");
+            auto id = ctx.pathParam<int>("group_id");
+            auto res = txn.func("get_students_by_group")(id);
+            
+            return {
+                Users::toEntities(res)
+            };
+        }
+    );
+
+
+ROUTE(GET, "/subjects/:subject_id")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("subject_id");
             auto f = txn.subjects().getById(id);
 
             return {f};
@@ -593,12 +605,12 @@ ROUTE(POST, "/subjects")
     );
 
 
-ROUTE(PUT, "/subjects/:id")
+ROUTE(PUT, "/subjects/:subject_id")
     .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            auto id = ctx.pathParam<int>("id");
+            auto id = ctx.pathParam<int>("subject_id");
             txn.subjects().update(id, req.jBody());
 
             return {200};
@@ -614,12 +626,12 @@ ROUTE(PUT, "/subjects/:id")
     );    
 
 
-ROUTE(DELETE, "/subjects/:id")
+ROUTE(DELETE, "/subjects/:subject_id")
     .authorize(checkAccessToken)
     .roleRight("admin")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
-            auto id = ctx.pathParam<int>("id");
+            auto id = ctx.pathParam<int>("subject_id");
             auto cascade = ctx.urlParam("cascase", "no"s);
 
             if (cascade == "yes") {
@@ -935,5 +947,61 @@ ROUTE(DELETE, "/courses/:course_id")
                     "groups, teachers, subjects or tests"
                 };
             }
+        }
+    );
+
+
+ROUTE(GET, "/courses/:course_id/groups")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("course_id");
+            auto res = txn.func("get_groups_by_course")(id);
+            
+            return {
+                Courses::toEntities(res)
+            };
+        }
+    );
+
+
+ROUTE(GET, "/courses/:course_id/teachers")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("course_id");
+            auto res = txn.func("get_teachers_by_course")(id);
+            
+            return {
+                Users::toEntities(res)
+            };
+        }
+    );
+
+
+ROUTE(GET, "/teachers/:user_id/courses")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("user_id");
+            auto res = txn.func("get_courses_by_teacher")(id);
+            
+            return {
+                Courses::toEntities(res)
+            };
+        }
+    );
+
+
+ROUTE(GET, "/teachers/:user_id/subjects")
+    .authorize(checkAccessToken)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto id = ctx.pathParam<int>("user_id");
+            auto res = txn.func("get_subjects_by_teacher")(id);
+            
+            return {
+                Subjects::toEntities(res)
+            };
         }
     );

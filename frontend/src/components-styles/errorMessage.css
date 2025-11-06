@@ -1,0 +1,10 @@
+.error-container {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+    border-radius: 6px;
+    padding: 10px 16px;
+    margin: 16px 20px;
+    font-size: 15px;
+    font-weight: 500;
+}

@@ -63,6 +63,7 @@ string columnsSettersList(ColumnsNames const& colNames) {
 string columnsAndOrderList(ColumnsAndOrders const& cols) {
     string res{};
     for (auto& [col, ord] : cols) {
+        validateColumnName(col);
         res += col + " " + ord + ",";
     }
     res.pop_back();
@@ -233,6 +234,8 @@ Where QueryBase::where(boost::format const& where_) & {
 
 
 Order&& QueryBase::order(string_view colName, string_view ord) && {
+    string colName_{colName};
+    validateColumnName(colName_);
     add("ORDER BY %s %s"_fmt % colName % ord);
     return to<Order>();
 }

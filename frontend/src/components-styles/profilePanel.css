@@ -1,0 +1,106 @@
+.profile-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.45);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1500;
+}
+
+.profile-panel {
+    background-color: #ffffff;
+    border-radius: 14px;
+    padding: 28px 32px 24px 32px;
+    width: 360px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    position: relative;
+    animation: appear 0.25s ease-in-out;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.profile-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background-color: #f87171;
+    border: none;
+    color: white;
+    border-radius: 50%;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.profile-close:hover {
+    background-color: #dc2626;
+}
+
+.profile-name,
+.profile-role,
+.profile-login {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 15px;
+    width: fit-content;
+}
+
+.profile-name {
+    background-color: #e5e7eb;
+    font-weight: 600;
+    font-size: 17px;
+}
+
+.profile-role {
+    background-color: #f3f4f6;
+    color: #4b5563;
+}
+
+.profile-login {
+    background-color: #e0f2fe;
+    color: #0369a1;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.profile-login:hover {
+    background-color: #bae6fd;
+}
+
+.profile-bottom {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.profile-password {
+    background-color: #2563eb;
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 0.2s ease;
+}
+
+.profile-password:hover {
+    background-color: #1d4ed8;
+}
+
+@keyframes appear {
+    from { transform: scale(0.95); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
