@@ -15,10 +15,21 @@ export const getRoles = async () => {
 
 export const changePassword = async (userId, userData) => {
     try {
-        const response = await api.patch(`/users/${userId}/password`, userData);
+        const response = await api.patch(`/password`, userData);
         return response.data;
     } catch {
         throw new Error('Не удалось изменить пароль');
+    }
+};
+
+
+export const resetUserPassword = async (userId) => {
+    try {
+        await api.delete(`/users/${userId}/password`);
+        return true;
+    } catch (err) {
+        console.error(`Ошибка при сбросе пароля пользователя ${userId}:`, err.message);
+        throw new Error('Не удалось сбросить пароль пользователя');
     }
 };
 
