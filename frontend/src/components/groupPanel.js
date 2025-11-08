@@ -97,7 +97,7 @@ export default function GroupPanel({ item, onClose, onUpdated, readOnly = false 
                 {/* ✅ Кнопка перехода на страницу со списком студентов */}
                 <button
                     className="faculty-edit"
-                    onClick={() => navigate(`/groups/${group.id}/students`)}
+                    onClick={() => navigate(`/groups/${group.id}/students`, { state: { readOnly } })}
                     style={{ marginTop: '8px' }}
                 >
                     Список студентов

@@ -11,6 +11,8 @@ import Specializations from './pages/specializations';
 import Groups from './pages/groups';
 import GroupStudentsPage from './pages/groupStudents';
 import Admins from './pages/admins';
+import Subjects from './pages/subjects';
+import Teachers from './pages/teachers';
 
 
 function PrivateRoute({ children }) {
@@ -91,7 +93,14 @@ function AppContent() {
                         </PrivateRoute>
                     }
                 />
-
+                <Route
+                    path="/subjects"
+                    element={
+                        <PrivateRoute>
+                            <Subjects />
+                        </PrivateRoute>
+                    }
+                />
                 <Route
                     path="/groups/:id/students"
                     element={
@@ -100,6 +109,15 @@ function AppContent() {
                         </PrivateRoute>
                     }
                 />
+                <Route
+                    path="/teachers"
+                    element={
+                        <PrivateRoute>
+                            <Teachers />
+                        </PrivateRoute>
+                    }
+                />
+
 
                 <Route path="*" element={<Navigate to="/login" replace />} />
             </Routes>

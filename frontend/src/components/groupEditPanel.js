@@ -6,7 +6,7 @@ import { Edit3 } from 'lucide-react';
 import EntityPickerPanel from './entityPickerPanel';
 import '../components-styles/facultyPanel.css';
 
-export default function GroupEditPanel({ item, onClose, onSaved }) {
+export default function GroupEditPanel({ item, onClose, onSaved, defaultGroup }) {
     const isNew = !item;
     const [name, setName] = useState(item?.name || '');
     const [educationLevel, setEducationLevel] = useState(item?.education_level || 'bachelor');
