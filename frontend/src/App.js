@@ -13,6 +13,10 @@ import GroupStudentsPage from './pages/groupStudents';
 import Admins from './pages/admins';
 import Subjects from './pages/subjects';
 import Teachers from './pages/teachers';
+import Courses from './pages/courses';
+import CoursePage from './pages/coursePage';
+import TestPage from './pages/testPage';
+
 
 
 function PrivateRoute({ children }) {
@@ -114,6 +118,30 @@ function AppContent() {
                     element={
                         <PrivateRoute>
                             <Teachers />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+                    path="/courses"
+                    element={
+                        <PrivateRoute>
+                            <Courses />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+                    path="/courses/:id"
+                    element={
+                        <PrivateRoute>
+                            <CoursePage />
+                        </PrivateRoute>
+                    }
+                />
+                <Route
+                    path="/tests/:id"
+                    element={
+                        <PrivateRoute>
+                            <TestPage />
                         </PrivateRoute>
                     }
                 />

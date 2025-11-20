@@ -2,25 +2,16 @@ compiler=g++
 flags= -c -g -std=c++17
 libs= -lm -lboost_system -lboost_url -lpqxx -lssl -lcrypto
 paths= -I../
-result=back
+result=backend
 
-sources_dir=server/src
-headers_dir=server/headers
+sources_dir=sources
+headers_dir=headers
 objects_dir=obj
 
-other_sources=\
-	authorization_methods.cpp\
-	rights.cpp\
-	routes.cpp\
-	auth.cpp\
-	main.cpp
-
-other_headers=\
-	rights.hpp\
-	authorization_methods.hpp
+other_sources=main.cpp
 
 sources=$(wildcard $(sources_dir)/*.cpp) $(other_sources)
-headers=$(wildcard $(headers_dir)/*.hpp) $(other_headers)
+headers=$(wildcard $(headers_dir)/*.hpp)
 objects=$(addprefix $(objects_dir)/,$(sources:.cpp=.o))
 
 
