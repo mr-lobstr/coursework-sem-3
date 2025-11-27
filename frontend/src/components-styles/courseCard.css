@@ -1,0 +1,46 @@
+.course-card {
+    background: white;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 16px;
+    cursor: pointer;
+    transition: box-shadow 0.2s ease;
+    width: 360px;
+    max-width: 420px;
+}
+
+.course-card:hover {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.course-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.course-card-title {
+    font-size: 18px;
+    font-weight: 600;
+    word-break: break-word;
+}
+
+.course-card-star {
+    color: gold;
+    font-size: 20px;
+}
+
+.course-card-subject,
+.course-card-info,
+.course-card-author {
+    margin-top: 10px;
+    font-size: 14px;
+}
+
+.link-like {
+    color: #2563eb;
+    cursor: pointer;
+}
+.link-like:hover {
+    text-decoration: underline;
+}

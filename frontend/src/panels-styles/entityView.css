@@ -1,0 +1,116 @@
+.entity-description {
+    font-size: 14px;
+    color: #374151;
+    background-color: #f8fafc;
+    border-radius: 8px;
+    padding: 8px 10px;
+    border: 1px solid #e2e8f0;
+    margin-bottom: 8px;
+
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.entity-empty {
+    color: #9ca3af;
+    font-style: italic;
+}
+
+.entity-actions {
+    display: flex;
+    justify-content: flex-start;
+    gap: 10px;
+
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.entity-edit,
+.entity-delete,
+.entity-cancel,
+.entity-save {
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* синяя кнопка (по мотивам qp-save) */
+.entity-edit,
+.entity-save {
+    background: #2563eb;
+    color: #ffffff;
+}
+.entity-edit:hover,
+.entity-save:hover {
+    background: #1e40af;
+}
+
+/* красная кнопка (danger) */
+.entity-delete {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+.entity-delete:hover {
+    background: #fecaca;
+}
+
+/* серая кнопка (отмена) */
+.entity-cancel {
+    background: #e5e7eb;
+    color: #111827;
+}
+.entity-cancel:hover {
+    background: #d1d5db;
+}
+
+/* ==== БЛОК ПОДТВЕРЖДЕНИЯ УДАЛЕНИЯ ==== */
+.entity-confirm {
+    background-color: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 12px;
+    font-size: 14px;
+    color: #92400e;
+}
+
+.entity-confirm-buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.confirm-yes {
+    background-color: #dc2626;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-size: 13px;
+}
+.confirm-yes:hover {
+    background-color: #b91c1c;
+}
+
+.confirm-no {
+    background-color: #e5e7eb;
+    color: #111827;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-size: 13px;
+}
+.confirm-no:hover {
+    background-color: #d1d5db;
+}

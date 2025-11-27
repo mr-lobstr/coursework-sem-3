@@ -12,6 +12,7 @@ using json = nlohmann::json;
 METADATA(Users) {
     .entityName = "user",
     .tableName = "users",
+    .cascadeDelProc = "user_delete_cascade",
     .allColumns = {
         "role_id"
       , "name"

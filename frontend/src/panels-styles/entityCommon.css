@@ -1,0 +1,138 @@
+.entity-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.4);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1500;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+.entity-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+
+    background: white;
+
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    padding: 14px 0 12px 0;
+    margin-bottom: 16px;
+
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.entity-panel {
+    width: 440px;
+    max-width: 95vw;
+    max-height: 75vh;
+    overflow-y: auto;
+
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 0 22px 22px 22px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+
+    position: relative;
+    animation: entity-appear 0.25s ease-in-out;
+}
+
+.entity-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #0f172a;
+
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+}
+
+
+.entity-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+
+    background: none;
+    border: none;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+
+    color: #64748b;
+    transition: color 0.2s ease;
+}
+
+.entity-close:hover {
+    color: #0f172a;
+}
+
+@keyframes entity-appear {
+    from {
+        transform: scale(0.96);
+        opacity: 0;
+    }
+    to {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+
+.entity-input-wrapper {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+}
+
+.input-counter.bottom-left {
+    position: absolute;
+    bottom: -18px;
+    right: 2px;
+    font-size: 11px;
+    color: #9ca3af; /* светло-серый */
+    user-select: none;
+    pointer-events: none;
+}
+
+.entity-textarea-autosize {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #d1d5db;
+    font-size: 14px;
+    resize: none;
+    overflow: hidden;
+    line-height: 1;
+    min-height: 36px;
+    background-color: white;
+}
+
+.entity-textarea-autosize:focus {
+    outline: none;
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 1px #3b82f6;
+}
+
+.subject-panel {
+    width: 660px;
+}
+
+
+.input-with-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.entity-panel.course-edit-wide {
+    width: 650px;
+    max-width: 90vw;
+}

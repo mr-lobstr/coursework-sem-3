@@ -59,13 +59,15 @@ CREATE TABLE teachers_data (
     academic_degree VARCHAR(20) CHECK (
         academic_degree IN (
             'кандидат наук',
-            'доктор наук'
+            'доктор наук',
+            NULL
         )
     ),
     academic_rank VARCHAR(20) CHECK (
         academic_rank IN (
             'доцент',
-            'профессор'
+            'профессор',
+            NULL
         )
     )
 );
@@ -165,4 +167,3 @@ CREATE TABLE answers_results (
     percentage REAL NOT NULL,
     details JSON NOT NULL
 );
-

@@ -1,0 +1,42 @@
+.sta-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+.sta-panel,
+.sta-card {
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 14px 16px;
+    border: 2px solid #e5e7eb;
+}
+
+.sta-empty {
+    opacity: 0.7;
+}
+
+.sta-card {
+    transition: 0.2s ease;
+}
+
+/* подсветка выбранной (best/last) попытки */
+.sta-highlight {
+    background-color: #ecfdf5;
+    border-color: #16a34a;
+}
+
+.sta-line-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+}
+
+/* точка-разделитель, как на вкладках */
+.sta-dot {
+    opacity: 0.9;
+    font-weight: bold;
+}

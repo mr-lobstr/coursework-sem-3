@@ -10,6 +10,7 @@ using json = nlohmann::json;
 METADATA(Questions) {
     .entityName = "question",
     .tableName = "questions",
+    .cascadeDelProc = "question_delete_cascade",
     .allColumns = {
         "type_id"
       , "test_id"
@@ -134,43 +135,44 @@ AnswerResult Question::checkAnswer(Answer const& answer) const {
 
 
 AnswerResult multiple_choice(Question const& question, Answer const& answer) {
+    auto option = [&] (string_view opt) {
+        auto spec = question.specification();
+
+        if (in(opt, spec)) {
+            return spec[opt].get<bool>();
+        }
+    };
+
     auto userLabels = answer.answer().get<vector<int>>();
     auto rightLabels = question.rightAnswer().get<vector<int>>();
 
-    AnswerResult res;
-    long rightsCnt = 0;
-    json details{};
+    if (option("limited_responses")) {
+        userLabels.resize(rightLabels.size());
+    }
+
+    int rightsCnt = 0;
+    auto details = json::array();
 
     for (auto label : userLabels) {
         auto right = in(label, rightLabels);
-
         rightsCnt += right;
+
+        if (!right and option("minus_for_incorrect")) {
+            --rightsCnt;
+        }
+
         details.push_back({label, right});
     }
 
-    auto spec = question.specification();
-
-    if (in("minus_for_incorrect", spec)) {
-        if (spec["minus_for_incorrect"].get<bool>()) {
-            auto incorrect = rightLabels.size() - rightsCnt;
-            rightsCnt -= incorrect;
-        }
+    if (rightsCnt < 0 and !option("result_may_negative")) {
+        rightsCnt = 0;
     }
 
-    if (in("all_or_nothing", spec)) {
-        if (spec["all_or_nothing"].get<bool>()) {
-            if (rightLabels.size() != rightsCnt) {
-                rightsCnt = 0;
-            }
-        }
-    }
+    auto ratio = rightsCnt / (double) rightLabels.size();
 
-    res.details(details);
-    res.answerId(answer.id());
-
-    auto percentage = rightsCnt / (double) rightLabels.size() * 100;
-    res.percentage(percentage);
-    res.points(question.maxPoints() * percentage);
-
-    return res;
+    return AnswerResult{}
+        .details(details)
+        .answerId(answer.id())
+        .percentage(ratio * 100)
+        .points(question.maxPoints() * ratio);
 }

@@ -254,30 +254,6 @@ EntityTable& EntityTable::nonConst() const noexcept {
 }
 
 
-string EntityTable::queryDeleteCascade(string_view where) const {
-    return (
-        "DO $$ "
-        "   DECLARE r RECORD; "
-        "BEGIN "
-        "   FOR r IN %s LOOP "
-        "       CALL %s(r.id);"
-        "   END LOOP;"
-        "END "
-        "$$"_fmt
-        % nonConst()
-            .select({"id"})
-            .where(where)
-            .popSemicolon()
-        % prepareQName(meta.cascadeDelProc)
-    ).str();
-}
-
-
-string EntityTable::queryDeleteCascade() const {
-    return queryDeleteCascade("1=1");
-}
-
-
 void EntityTable::prepareGedById(connection& conn) const {
     conn.prepare(
         prepareQName("get_by_id")
@@ -339,7 +315,9 @@ void EntityTable::prepareDelete(connection& conn) const {
 void EntityTable::prepareDelCascade(connection& conn) const {
     conn.prepare(
         prepareQName("delete_cascade"),
-        queryDeleteCascade("id=$1")
+        (
+            "CALL %s($1)"_fmt % prepareQName("delete_cascade")
+        ).str()
     );
     log("query '%s' prepared", prepareQName("delete_cascade"));
 }

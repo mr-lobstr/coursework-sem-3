@@ -120,4 +120,40 @@ ROUTE(GET, "/courses/:course_id/tests/:test_id/avg_results")
         }
     );
 
+
+ROUTE(GET, "/courses/:course_id/tests/:test_id/avg_time")
+    .authorize(checkAccessToken)
+    .right("course_teacher", courseTeacher)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto testId = ctx.pathParam<Id>("test_id");
+
+            auto res = txn
+                .selectFunc("get_test_average_time")
+                (testId);
+
+            return {
+                DataView{res.front()}
+            };
+        }
+    );
+
+
+ROUTE(GET, "/courses/:course_id/tests/:test_id/groups/:group_id/avg_time")
+    .authorize(checkAccessToken)
+    .right("course_teacher", courseTeacher)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto testId = ctx.pathParam<Id>("test_id");
+            auto groupId = ctx.pathParam<Id>("group_id");
+
+            auto res = txn
+                .selectFunc("get_test_average_time_by_group")
+                (testId, groupId);
+
+            return {
+                DataView{res.front()}
+            };
+        }
+    );
 }

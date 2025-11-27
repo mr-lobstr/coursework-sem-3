@@ -1,0 +1,64 @@
+.error-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 3000;
+}
+
+.error-panel {
+    position: relative;
+    width: 360px;
+    max-width: 90%;
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 18px 22px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+}
+
+.error-header {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 12px;
+}
+
+.error-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.error-content {
+    font-size: 14px;
+    color: #374151;
+    margin-bottom: 18px;
+    overflow-y: auto;
+    text-align: center;
+    max-height: 50vh;
+}
+
+.error-actions {
+    display: flex;
+    justify-content: center;
+}
+
+.error-ok-btn {
+    background: #ef4444;
+    padding: 7px 13px;
+    color: white;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.error-ok-btn:hover {
+    background: #dc2626;
+}

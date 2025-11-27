@@ -25,7 +25,7 @@ namespace {
 string accessToken(User const& user, string const& secret) {
     auto token = jwt::create<traits>()
         .set_type("access_token")
-        .set_issuer("auth_..")
+        .set_issuer("auth_server")
         .set_expires_at(system_clock::now() + minutes{15})
         .set_id(to_string(user.id()))
         .sign(jwt::algorithm::hs256{secret});
@@ -39,8 +39,8 @@ string accessToken(User const& user, string const& secret) {
 string refreshToken(User const& user, string const& secret) {
     auto token = jwt::create<traits>()
         .set_type("refresh_token")
-        .set_issuer("auth_..")
-        .set_expires_at(system_clock::now() + hours{1})
+        .set_issuer("auth_server")
+        .set_expires_at(system_clock::now() + hours{4})
         .set_id(to_string(user.id()))
         .sign(jwt::algorithm::hs256{secret});
 

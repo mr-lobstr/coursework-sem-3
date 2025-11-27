@@ -9,6 +9,7 @@ using json = nlohmann::json;
 METADATA(Courses) {
     .entityName = "course",
     .tableName = "courses",
+    .cascadeDelProc = "course_delete_cascade",
     .allColumns = {
         "name"
       , "subject_id"
@@ -20,7 +21,7 @@ METADATA(Courses) {
         "name"
       , "semester_number"
       , "description"
-    }
+    }   
 };
 
 namespace {

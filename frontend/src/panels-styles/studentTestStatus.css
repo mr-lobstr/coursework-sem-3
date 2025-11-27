@@ -1,0 +1,64 @@
+/* Контейнер для двух панелей в одну строку */
+.sts-row {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 16px;
+    margin-top: 20px;
+}
+
+/* Базовая панель */
+.sts-panel {
+    padding: 16px;
+    border-radius: 10px;
+    display: inline-flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: 0.2s ease;
+
+    width: fit-content;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+/* Панель результата (белая) */
+.sts-white {
+    background: #ffffff;
+    border: 2px solid #e5e7eb;
+    color: #111827;
+}
+
+/* Панель-кнопка */
+.sts-green {
+    background-color: #ecfdf5;
+    border: 2px solid #16a34a;
+    color: #065f46;
+}
+
+.sts-green:hover {
+    background-color: #d1fae5;
+}
+
+/* Заголовок панели результата */
+.sts-title-main {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: #111827;
+}
+
+/* Текстовые элементы */
+.sts-result {
+    font-size: 14px;
+    opacity: 0.9;
+}
+
+.sts-title {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.sts-sub {
+    font-size: 14px;
+    opacity: 0.9;
+}

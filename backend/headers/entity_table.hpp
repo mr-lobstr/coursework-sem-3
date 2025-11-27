@@ -155,6 +155,15 @@ public:
         return res;
     }
 
+    static
+    Results toEntities(nlohmann::json const& j) {
+        Results res{};
+
+        for (auto row : j) {
+            res.emplace_back(row);
+        }
+        return res;
+    }
 };
 
 

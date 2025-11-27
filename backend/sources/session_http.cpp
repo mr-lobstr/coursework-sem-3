@@ -59,7 +59,6 @@ void SessionHTTP::on_read(ECode ec) {
 }
 
 void SessionHTTP::do_write(message_generator&& resp) {
-    // bool keep_alive = resp.keep_alive();
     bool keep_alive = false;
 
     async_write(

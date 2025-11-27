@@ -105,7 +105,7 @@ ROUTE(DELETE, "/courses/:course_id")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("course_id");
-            auto cascade = ctx.urlParam("cascase", "no"s);
+            auto cascade = ctx.urlParam("cascade", "no"s);
 
             if (cascade == "yes") {
                 Courses{txn}.deleteCascade(id);
@@ -251,3 +251,39 @@ ROUTE(GET, "/teachers/:user_id/subjects")
     );
 
 }
+
+
+ROUTE(GET, "/students/current_semester")
+    .authorize(checkAccessToken)
+    .roleRight(Role::student)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto studentId = ctx.user().id();
+            auto res = txn
+                .selectFunc("get_student_current_semester")
+                (studentId);
+
+            return {
+                {{"semester", res[0][0].as<int>()}}
+            };
+        }
+    );
+
+
+ROUTE(GET, "/students/courses/:semester_number")
+    .authorize(checkAccessToken)
+    .roleRight(Role::student)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto studentId = ctx.user().id();
+            auto semesterNumber = ctx.pathParam<int>("semester_number");
+
+            auto res = txn
+                .selectFunc("get_student_courses_for_semester")
+                (studentId, semesterNumber);
+
+            return {
+                Courses::toEntities(res)
+            };
+        }
+    );

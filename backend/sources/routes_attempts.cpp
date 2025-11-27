@@ -45,7 +45,8 @@ void createAttemptClosedTimer(Id attemptId, unsigned durationLimit) {
 
 auto questionsForStudent(Transaction& txn, Id testId) {
     static ColumnsNames questionPublicCols {
-        "type_id"
+        "id" 
+      , "type_id"
       , "test_id"
       , "number"
       , "text"
@@ -109,6 +110,26 @@ ROUTE(POST, "/courses/:course_id/tests/:test_id/attempts")
     );
 
 
+ROUTE(GET, "/courses/:course_id/tests/:test_id/students/:student_id/attempts")
+    .authorize(checkAccessToken)
+    .right("course_teacher", courseTeacher)
+    .roleRight(Role::student)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto testId = ctx.pathParam<int>("test_id");
+            auto studentId = ctx.pathParam<int>("student_id");
+
+            auto res = Attempts{txn}
+                .get()
+                .where("student_id = $1 AND test_id = $2")
+                (studentId, testId);
+
+            return {
+                Attempts::toEntities(res)
+            };
+        }
+    );
+
 
 ROUTE(GET, "/courses/:course_id/tests/:test_id/attempts/:attempt_id")
     .authorize(checkAccessToken)
@@ -130,6 +151,25 @@ ROUTE(GET, "/courses/:course_id/tests/:test_id/attempts/:attempt_id")
             }
 
             return {attempt};
+        }
+    );
+
+
+ROUTE(GET, "/tests/:test_id/students/:student_id/attempts_count")
+    .authorize(checkAccessToken)
+    .roleRight(Role::student)
+    .logic(
+        [] (Request& req, Context& ctx, Transaction& txn) -> Response {
+            auto studentId = ctx.user().id();
+            auto testId = ctx.pathParam<int>("test_id");
+
+            auto res = txn
+                .selectFunc("get_student_attempt_stats")
+                (testId,  studentId);
+
+            return {
+                DataView::toArray(res)
+            };
         }
     );
 

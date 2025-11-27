@@ -1,0 +1,152 @@
+.entity-panel-page {
+    padding-top: 0px;
+    padding-bottom: 20px;
+}
+
+.home-container {
+    padding: 20px;
+
+    max-width: 1100px;
+    margin: 0 auto;
+
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+
+.entity-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.entity-search {
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid #d1d5dbab;
+    flex-grow: 1;
+    font-size: 14px;
+}
+
+.entity-select {
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 14px;
+    background-color: white;
+    cursor: pointer;
+}
+
+.entity-sort-order {
+    border: 1px solid #d1d5db;
+    background-color: #ffffff;
+    border-radius: 6px;
+    padding: 8px 12px;
+    cursor: pointer;
+}
+.entity-sort-order:hover {
+    background-color: #ffffff;
+}
+
+.entity-add {
+    background-color: #22c55e;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 14px;
+    cursor: pointer;
+}
+.entity-add:hover {
+    background-color: #16a34a;
+}
+
+.entity-list {
+    background-color: #ffffff;
+    margin-top: 10px;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    max-height: calc(100vh - 360px);
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.entity-item {
+    background-color: #ffffff;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid #e5e7eb;
+    font-size: 15px;
+    cursor: pointer;
+    transition: background-color 0.s ease;
+}
+.entity-item:hover {
+    background-color: #d8e8fd;
+}
+
+.no-entities {
+    padding: 10px;
+    color: #6b7280;
+    text-align: center;
+}
+
+.students-group-row {
+    margin-bottom: 8px;
+}
+
+.students-group-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+}
+
+.students-group-label {
+    color: #6b7280;
+}
+
+.students-group-name {
+    font-weight: 500;
+    color: #111827;
+}
+
+.students-group-name.students-group-empty {
+    color: #9ca3af;
+    font-style: italic;
+}
+
+.students-group-change {
+    margin-left: 8px;
+    background-color: #e5e7eb;
+    color: #111827;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.students-group-change:hover {
+    background-color: #d1d5db;
+}
+
+.students-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.students-item-index {
+    color: #9ca3af;
+    font-size: 14px;
+    min-width: 26px;
+}
+
+.students-item-body {
+    flex: 1;
+}

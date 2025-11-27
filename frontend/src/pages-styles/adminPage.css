@@ -1,0 +1,63 @@
+.admin-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.admin-tabs {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+
+    margin-top: 10px;
+    margin-bottom: 22px;
+}
+
+.admin-tab-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.admin-tab {
+    background: none;
+    border: none;
+    padding: 4px 2px;
+
+    font-size: 17px;
+    font-weight: 500;
+
+    color: #475569;
+    cursor: pointer;
+
+    border-bottom: 2px solid transparent;
+
+    transition: color 0.2s ease, border-bottom-color 0.2s ease;
+    text-decoration: none;
+}
+
+.admin-tab:hover {
+    color: #1e293b;
+}
+
+.admin-tab.active {
+    color: #1e293b;
+    font-weight: 600;
+    border-bottom: 2px solid #2563eb;
+}
+
+.admin-tab-separator {
+    color: #94a3b8;
+    font-size: 18px;
+    pointer-events: none;
+}
+
+.admin-placeholder,
+.admin-loading {
+    text-align: center;
+    font-size: 16px;
+    color: #6b7280;
+    font-style: italic;
+    margin-top: 20px;
+}

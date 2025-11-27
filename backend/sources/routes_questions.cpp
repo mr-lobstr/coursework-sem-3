@@ -102,6 +102,7 @@ ROUTE(PUT, "/courses/:course_id/tests/:test_id/questions/:question_id")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("question_id");
+            auto s = req.jBody().dump();
             Questions{txn}.update(id, req.jBody());
 
             return {200};
@@ -115,7 +116,7 @@ ROUTE(DELETE, "/courses/:course_id/tests/:test_id/questions/:question_id")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("question_id");
-            auto cascade = ctx.urlParam("cascase", "no"s);
+            auto cascade = ctx.urlParam("cascade", "no"s);
 
             if (cascade == "yes") {
                 Questions{txn}.deleteCascade(id);
@@ -126,7 +127,7 @@ ROUTE(DELETE, "/courses/:course_id/tests/:test_id/questions/:question_id")
         }
     ).catchSqlErr(
         [] (Request& req, string_view errCode) {
-            if (errCode == "23505") {
+            if (errCode == "23503") {
                 throw Conflict {
                     "fail delete, there are related to him answers"
                 };

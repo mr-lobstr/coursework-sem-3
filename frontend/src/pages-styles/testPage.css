@@ -1,0 +1,138 @@
+.test-page {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 24px;
+    box-sizing: border-box;
+}
+
+/* HEADER */
+.test-header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+
+    /* убрали фон */
+    background: none;
+    padding: 12px 0;
+}
+
+.test-back-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    color: #2563eb;
+}
+.test-back-btn:hover {
+    color: #1e40af;
+}
+
+/* MULTILINE TITLE */
+.test-title {
+    font-size: 26px;
+    font-weight: 600;
+    margin: 0;
+    color: #1e293b;
+
+    flex-grow: 1;
+    min-width: 0;
+
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.25;
+}
+
+/* HEADER BUTTONS */
+.test-header-actions {
+    display: flex;
+    gap: 10px;
+    white-space: nowrap;
+}
+
+/* EDIT BUTTON — BLUE EVERYWHERE */
+.test-edit-btn-blue {
+    background: #2563eb;
+    border: none;
+    color: white;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+}
+.test-edit-btn-blue:hover {
+    background: #1e40af;
+}
+
+/* DELETE */
+.test-delete-btn {
+    background: #dc2626;
+    border: none;
+    color: white;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+}
+.test-delete-btn:hover {
+    background: #b91c1c;
+}
+
+/* TABS */
+.test-tabs {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    margin-top: 4px;
+}
+
+.admin-tab {
+    background: none;
+    border: none;
+    padding: 6px 4px;
+    font-size: 17px;
+    font-weight: 500;
+    color: #475569;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: 0.2s;
+    text-decoration: none;
+}
+
+.admin-tab:hover {
+    color: #1e293b;
+}
+
+.admin-tab.active {
+    color: #1e293b;
+    border-bottom: 2px solid #2563eb;
+}
+
+.admin-tab-separator {
+    color: #94a3b8;
+    font-size: 18px;
+}
+
+/* ERROR */
+.test-error {
+    background: #fee2e2;
+    color: #991b1b;
+    padding: 12px;
+    border-radius: 6px;
+    margin-bottom: 20px;
+}
+
+/* PLACEHOLDER */
+.tab-placeholder {
+    margin-top: 20px;
+    padding: 40px;
+    background: #ffffff;
+    border-radius: 10px;
+    color: #6b7280;
+    font-style: italic;
+    border: 1px solid #e5e7eb;
+}

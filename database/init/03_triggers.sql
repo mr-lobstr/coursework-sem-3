@@ -38,34 +38,28 @@ CREATE OR REPLACE FUNCTION set_attempt_number_and_check_limit()
 RETURNS TRIGGER AS $$
 DECLARE
     limit_val INTEGER;
-    attempt_stats RECORD;
+    stats RECORD;
 BEGIN
     SELECT attempts_limit INTO limit_val
     FROM tests
     WHERE id = NEW.test_id;
 
-    SELECT 
-        COUNT(*) FILTER (WHERE finish IS NULL) AS unfinished_cnt,
-        COALESCE(COUNT(*), 0) AS attempts_cnt
-    INTO attempt_stats
-    FROM attempts
-    WHERE test_id = NEW.test_id
-      AND student_id = NEW.student_id;
+    SELECT *
+    INTO stats
+    FROM get_student_attempt_stats(NEW.test_id, NEW.student_id);
 
-    IF attempt_stats.unfinished_cnt > 0 THEN
+    IF stats.unfinished_cnt > 0 THEN
         RAISE EXCEPTION USING
             ERRCODE = 'P1006',
-            MESSAGE = format(
-                'Невозможно начать новую попытку пока не завершена предыдущая'
-            );
+            MESSAGE = 'Невозможно начать новую попытку пока не завершена предыдущая';
     END IF;
 
-    IF attempts_cnt >= limit_val THEN
+    IF stats.attempts_cnt >= limit_val THEN
         RAISE EXCEPTION USING
             ERRCODE = 'P1003',
             MESSAGE = format(
-                'Превышено максимальное количество попыток (%s).'
-              , limit_val
+                'Превышено максимальное количество попыток (%s).',
+                limit_val
             );
     END IF;
 
@@ -78,6 +72,12 @@ BEFORE INSERT ON attempts
 FOR EACH ROW
 EXECUTE FUNCTION set_attempt_number_and_check_limit();
 
+CREATE TRIGGER trg_attempt_number
+BEFORE INSERT ON attempts
+FOR EACH ROW
+EXECUTE FUNCTION set_attempt_number_and_check_limit();
+
+-- DROP TRIGGER IF EXISTS trg_attempt_number ON attempts;
 
 CREATE OR REPLACE FUNCTION check_student_access_to_test()
 RETURNS TRIGGER AS $$

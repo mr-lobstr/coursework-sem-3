@@ -1,0 +1,118 @@
+.profile-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.4);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1500;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+.profile-panel {
+    width: 420px;
+    max-width: 95vw;
+    max-height: 75vh;
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 40px 24px 24px 24px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+    position: relative;
+    animation: profile-appear 0.25s ease-in-out;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow: hidden;
+}
+
+.profile-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    background: none;
+    border: none;
+    font-size: 22px;
+    cursor: pointer;
+    line-height: 1;
+    color: #64748b;
+    transition: color 0.2s ease;
+}
+
+.profile-close:hover {
+    color: #0f172a;
+}
+
+.profile-content {
+    overflow-y: auto;
+    max-height: 55vh;
+    padding-right: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.profile-name {
+    background: #f8fafc;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.profile-role {
+    background: #f1f5f9;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #475569;
+}
+
+.profile-login {
+    background: #e0f2fe;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: #0369a1;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.profile-login:hover {
+    background: #bae6fd;
+}
+
+.profile-bottom {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+    align-items: center;
+}
+
+.profile-password {
+    background: #2563eb;
+    border: none;
+    color: white;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    transition: background 0.2s ease;
+}
+
+.profile-password:hover {
+    background: #1e40af;
+}
+
+@keyframes profile-appear {
+    from {
+        transform: scale(0.96);
+        opacity: 0;
+    }
+    to {
+        transform: scale(1);
+        opacity: 1;
+    }
+}

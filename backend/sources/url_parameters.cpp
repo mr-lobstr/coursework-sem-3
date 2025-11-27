@@ -23,6 +23,11 @@ string const& UrlParams::get(string const& paramName) const {
 
 
 string const& UrlParams::get(string const& paramName, string defualtValue) const {
+    for (auto const& el : *this) {
+        auto c = el;
+        auto b = (c.first == paramName);
+    }
+    
     if (auto it = find(paramName); it != end()) {
         return it->second;
     }

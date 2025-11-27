@@ -14,6 +14,7 @@ using json = nlohmann::json;
 METADATA(Tests) {
     .entityName = "test",
     .tableName = "tests",
+    .cascadeDelProc = "test_delete_cascade",
     .allColumns = {
         "course_id"
       , "author_id"

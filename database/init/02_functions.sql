@@ -1,11 +1,11 @@
-CREATE OR REPLACE FUNCTION get_students_by_group(group_id INTEGER)
+CREATE OR REPLACE FUNCTION get_students_by_group(in_group_id INTEGER)
 RETURNS SETOF users AS $$
 BEGIN
     RETURN QUERY
     SELECT u.*
     FROM users u
     JOIN students_data s ON s.user_id = u.id
-    WHERE s.group_id = group_id
+    WHERE s.group_id = in_group_id
 	ORDER BY
         u.surname ASC,
         u.name ASC,
@@ -14,43 +14,43 @@ END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION get_groups_by_course(course_id INTEGER)
+CREATE OR REPLACE FUNCTION get_groups_by_course(in_course_id INTEGER)
 RETURNS SETOF groups AS $$
 BEGIN
     RETURN QUERY
     SELECT g.*
     FROM groups g
     JOIN courses_groups cg ON cg.group_id = g.id
-    WHERE cg.course_id = course_id;
+    WHERE cg.course_id = in_course_id;
 END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION get_teachers_by_course(course_id INTEGER)
+CREATE OR REPLACE FUNCTION get_teachers_by_course(in_course_id INTEGER)
 RETURNS SETOF users AS $$
 BEGIN
     RETURN QUERY
     SELECT u.*
     FROM users u
     JOIN courses_teachers ct ON ct.teacher_id = u.id
-    WHERE ct.course_id = course_id;
+    WHERE ct.course_id = in_course_id;
 END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION get_courses_by_teacher(teacher_id INTEGER)
+CREATE OR REPLACE FUNCTION get_courses_by_teacher(in_teacher_id INTEGER)
 RETURNS SETOF courses AS $$
 BEGIN
     RETURN QUERY
     SELECT c.*
     FROM courses c
     JOIN courses_teachers ct ON ct.course_id = c.id
-    WHERE ct.teacher_id = teacher_id;
+    WHERE ct.teacher_id = in_teacher_id;
 END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION get_subjects_by_teacher(teacher_id INTEGER)
+CREATE OR REPLACE FUNCTION get_subjects_by_teacher(in_teacher_id INTEGER)
 RETURNS SETOF subjects AS $$
 BEGIN
     RETURN QUERY
@@ -58,27 +58,49 @@ BEGIN
     FROM subjects s
     JOIN courses c ON c.subject_id = s.id
     JOIN courses_teachers ct ON ct.course_id = c.id
-    WHERE ct.teacher_id = teacher_id;
+    WHERE ct.teacher_id = in_teacher_id;
 END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION get_answers_results_by_attempt(attempt_id INTEGER)
+CREATE OR REPLACE FUNCTION get_answers_results_by_attempt(in_attempt_id INTEGER)
 RETURNS SETOF answers_results AS $$
 BEGIN
     RETURN QUERY
     SELECT ar.*
     FROM answers_results ar
     JOIN answers a ON a.id = ar.answer_id
-    WHERE a.attempt_id = attempt_id
+    WHERE a.attempt_id = in_attempt_id
     ORDER BY ar.id;
 END;
 $$ LANGUAGE plpgsql;
 
 
+CREATE OR REPLACE FUNCTION get_student_attempt_stats(
+    p_test_id INTEGER,
+    p_student_id INTEGER
+)
+RETURNS TABLE (
+    unfinished_cnt INTEGER,
+    attempts_cnt INTEGER
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        COUNT(*) FILTER (WHERE finish IS NULL)::INTEGER AS unfinished_cnt,
+        COUNT(*)::INTEGER AS attempts_cnt
+    FROM attempts
+    WHERE test_id = p_test_id
+      AND student_id = p_student_id;
+END;
+$$ LANGUAGE plpgsql STABLE;
+
+
+
+
 CREATE OR REPLACE FUNCTION get_result_by_student(
-    test_id INTEGER,
-    user_id INTEGER
+    in_test_id INTEGER,
+    in_user_id INTEGER
 )
 RETURNS TABLE (
     attempt_id INTEGER,
@@ -91,14 +113,14 @@ AS $$
 BEGIN
     SELECT resulting_attempt INTO res_method
     FROM tests
-    WHERE id = test_id;
+    WHERE id = in_test_id;
 
     RETURN QUERY
     WITH selected_attempt AS (
         SELECT a.id AS attempt_id, a.percentage_result
         FROM attempts a
-        WHERE a.test_id = test_id
-          AND a.student_id = user_id
+        WHERE a.test_id = in_test_id
+          AND a.student_id = in_user_id
         ORDER BY
             CASE WHEN res_method = 'best' THEN a.percentage_result END DESC,
             CASE WHEN res_method = 'last' THEN a.id END DESC
@@ -112,14 +134,14 @@ BEGIN
         sa.percentage_result AS percentage,
         t.max_points
     FROM selected_attempt sa
-    JOIN tests t ON t.id = test_id;
+    JOIN tests t ON t.id = in_test_id;
 END;
 $$ LANGUAGE plpgsql;
 
 
 CREATE OR REPLACE FUNCTION get_results_by_group(
-    test_id INTEGER,
-    group_id INTEGER
+    in_test_id INTEGER,
+    in_group_id INTEGER
 )
 RETURNS TABLE (
     user_id INTEGER,
@@ -134,10 +156,10 @@ DECLARE
     result RECORD;
 BEGIN
     FOR student IN
-        SELECT id AS user_id FROM get_students_by_group(group_id)
+        SELECT id AS user_id FROM get_students_by_group(in_group_id)
     LOOP
         FOR result IN
-            SELECT * FROM get_result_by_student(test_id, student.user_id)
+            SELECT * FROM get_result_by_student(in_test_id, student.user_id)
         LOOP
             user_id := student.user_id;
             attempt_id := result.attempt_id;
@@ -152,7 +174,7 @@ $$ LANGUAGE plpgsql;
 
 
 
-CREATE OR REPLACE FUNCTION get_test_average(test_id INTEGER)
+CREATE OR REPLACE FUNCTION get_test_average(in_test_id INTEGER)
 RETURNS TABLE (
     avg_points INTEGER,
     avg_percentage REAL,
@@ -168,17 +190,17 @@ BEGIN
     FROM (
         SELECT DISTINCT a.student_id
         FROM attempts a
-        WHERE a.test_id = test_id
+        WHERE a.test_id = in_test_id
           AND a.percentage_result IS NOT NULL
     ) att
-    JOIN LATERAL get_result_by_student(test_id, att.student_id) r ON TRUE;
+    JOIN LATERAL get_result_by_student(in_test_id, att.student_id) r ON TRUE;
 END;
 $$ LANGUAGE plpgsql;
 
 
 CREATE OR REPLACE FUNCTION get_test_average_by_group(
-    test_id INTEGER,
-    group_id INTEGER
+    in_test_id INTEGER,
+    in_group_id INTEGER
 )
 RETURNS TABLE (
     avg_points INTEGER,
@@ -192,7 +214,7 @@ BEGIN
         ROUND(AVG(r.points)::numeric, 0)::integer      AS avg_points,
         ROUND(AVG(r.percentage)::numeric, 1)::real     AS avg_percentage,
         COUNT(*)::integer                              AS students_count
-    FROM get_results_by_group(test_id, group_id) r;
+    FROM get_results_by_group(in_test_id, in_group_id) r;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -260,134 +282,50 @@ END;
 $$ LANGUAGE plpgsql;
 
 
--- //////////////////////////////////////////////////
--- //////////////////////////////////////////////////
--- //////////////////////////////////////////////////
--- //////////////////////////////////////////////////
-
-CREATE OR REPLACE FUNCTION get_question_points_distribution(
-    question_id_input INTEGER
-)
-RETURNS TABLE (
-    points INTEGER,
-    students_count INTEGER
-)
-AS $$
-BEGIN
-    RETURN QUERY
-    SELECT
-        ar.points,
-        COUNT(DISTINCT at.student_id)::integer AS students_count
-    FROM answers_results ar
-    JOIN answers a ON a.id = ar.answer_id
-    JOIN attempts at ON at.id = a.attempt_id
-    WHERE a.question_id = question_id_input
-      AND at.percentage_result IS NOT NULL
-      AND at.finish IS NOT NULL
-    GROUP BY ar.points
-    ORDER BY ar.points;
-END;
-$$ LANGUAGE plpgsql;
-
-
-CREATE OR REPLACE FUNCTION get_question_points_distribution_by_group(
-    question_id_input INTEGER,
-    group_id_input INTEGER
-)
-RETURNS TABLE (
-    points INTEGER,
-    students_count INTEGER
-)
-AS $$
-BEGIN
-    RETURN QUERY
-    SELECT
-        ar.points,
-        COUNT(DISTINCT at.student_id)::integer AS students_count
-    FROM answers_results ar
-    JOIN answers a       ON a.id = ar.answer_id
-    JOIN attempts at     ON at.id = a.attempt_id
-    JOIN students_data sd ON sd.user_id = at.student_id
-    WHERE a.question_id = question_id_input
-      AND sd.group_id = group_id_input
-      AND at.percentage_result IS NOT NULL
-      AND at.finish IS NOT NULL
-    GROUP BY ar.points
-    ORDER BY ar.points;
-END;
-$$ LANGUAGE plpgsql;
-
-
-CREATE OR REPLACE FUNCTION get_choice_answers_distribution(
-    question_id_input INTEGER
-)
-RETURNS TABLE (
-    answer_index INTEGER,
-    students_count INTEGER
-)
-AS $$
+CREATE OR REPLACE FUNCTION get_student_current_semester(p_student_id INTEGER)
+RETURNS INTEGER AS $$
 DECLARE
-    variants JSONB;
-    max_index INTEGER;
+    v_start_year INTEGER;
+    v_year_diff INTEGER;
+    v_sem_within_year INTEGER;
+    v_current_semester INTEGER;
 BEGIN
-    SELECT specification->'choice_answers'
-    INTO variants
-    FROM questions
-    WHERE id = question_id_input;
+    SELECT g.start_year
+    INTO v_start_year
+    FROM students_data sd
+    JOIN groups g ON g.id = sd.group_id
+    WHERE sd.user_id = p_student_id;
 
-    max_index := jsonb_array_length(variants) - 1;
+    IF EXTRACT(MONTH FROM current_date) >= 9 THEN
+        v_year_diff := EXTRACT(YEAR FROM current_date) - v_start_year;
+    ELSE
+        v_year_diff := EXTRACT(YEAR FROM current_date) - v_start_year - 1;
+    END IF;
 
-    RETURN QUERY
-    SELECT
-        idx AS answer_index,
-        (
-            SELECT COUNT(DISTINCT at.student_id)
-            FROM answers a
-            JOIN attempts at ON at.id = a.attempt_id
-            WHERE a.question_id = question_id_input
-              AND at.finish IS NOT NULL
-              AND at.percentage_result IS NOT NULL
-              AND a.answer @> to_jsonb(idx)::jsonb
-        )::integer AS students_count
-    FROM generate_series(0, max_index) AS gs(idx);
+    IF EXTRACT(MONTH FROM current_date) BETWEEN 9 AND 12
+       OR EXTRACT(MONTH FROM current_date) = 1 THEN
+        v_current_semester := v_year_diff * 2 + 1;
+    ELSE
+        v_current_semester := v_year_diff * 2 + 2;
+    END IF;
+
+    RETURN v_current_semester;
 END;
 $$ LANGUAGE plpgsql;
 
 
-CREATE OR REPLACE FUNCTION get_choice_answers_distribution_by_group(
-    question_id_input INTEGER,
-    group_id_input INTEGER
+CREATE OR REPLACE FUNCTION get_student_courses_for_semester(
+    p_student_id INTEGER,
+    p_semester INTEGER
 )
-RETURNS TABLE (
-    answer_index INTEGER,
-    students_count INTEGER
-)
-AS $$
-DECLARE
-    variants JSONB;
-    max_index INTEGER;
+RETURNS SETOF courses AS $$
 BEGIN
-    SELECT specification->'choice_answers'
-    INTO variants
-    FROM questions
-    WHERE id = question_id_input;
-
-    max_index := jsonb_array_length(variants) - 1;
-
     RETURN QUERY
-    SELECT
-        idx AS answer_index,
-        (
-            SELECT COUNT(DISTINCT at.student_id)
-            FROM answers a
-            JOIN attempts at ON at.id = a.attempt_id
-            JOIN students_data sd ON sd.user_id = at.student_id
-            WHERE a.question_id = question_id_input
-              AND sd.group_id = group_id_input
-              AND at.finish IS NOT NULL
-              AND at.percentage_result IS NOT NULL
-              AND a.answer @> to_jsonb(idx)::jsonb
-        )::integer AS students_count
-    FROM generate_series(0, max_index) AS gs(idx);
+    SELECT c.*
+    FROM students_data sd
+    JOIN courses_groups cg ON cg.group_id = sd.group_id
+    JOIN courses c ON c.id = cg.course_id
+    WHERE sd.user_id = p_student_id
+      AND c.semester_number = p_semester;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql STABLE;

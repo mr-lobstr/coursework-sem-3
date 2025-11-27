@@ -88,7 +88,7 @@ ROUTE(DELETE, "/subjects/:subject_id")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto id = ctx.pathParam<int>("subject_id");
-            auto cascade = ctx.urlParam("cascase", "no"s);
+            auto cascade = ctx.urlParam("cascade", "no"s);
 
             if (cascade == "yes") {
                 Subjects{txn}.deleteCascade(id);

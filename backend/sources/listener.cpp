@@ -61,6 +61,12 @@ void Listener::on_accept(err_code ec, tcp::socket socket) {
     if(ec) {
         log("listener error: fail accept: %s", ec.message());
     } else {
+        auto endpoint = socket.remote_endpoint();
+        auto ip = endpoint.address().to_string();
+        auto port = endpoint.port();
+
+        log("new client connection: %s:%s", ip, port);
+
         make_shared<SessionHTTP>(
             move(socket)
         )->run();

@@ -149,7 +149,7 @@ ROUTE(DELETE, "/users/:user_id")
     .logic(
         [] (Request& req, Context& ctx, Transaction& txn) -> Response {
             auto userId = ctx.pathParam<int>("user_id");
-            auto cascade = ctx.urlParam("cascase", "no"s);
+            auto cascade = ctx.urlParam("cascade", "no"s);
 
             if (cascade == "yes") {
                 Users{txn}.deleteCascade(userId);

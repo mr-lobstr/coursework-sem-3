@@ -9,6 +9,7 @@ using json = nlohmann::json;
 METADATA(Groups) {
     .entityName = "group",
     .tableName = "groups",
+    .cascadeDelProc = "group_delete_cascade",
     .allColumns = {
         "name"
       , "start_year"

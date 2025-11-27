@@ -75,7 +75,6 @@ void checkToken(jwt::decoded_jwt<traits> const& decodedToken, string const& toke
     if (token_error{ec.value()} == token_error::token_expired) {
         throw Unauthorized{"%s expiried", tokenType};
     }
-    cout << ec.message() << endl;
     throw Unauthorized{"%s decode exception", tokenType};
 }
 

@@ -1,6 +1,7 @@
-import { createContext, useState, useEffect, useContext } from 'react';
+import { createContext, useState, useEffect, useContext, useRef } from 'react';
 import { loginApi, refreshApi } from '../api/auth';
 import Loading from '../components/loading';
+import ErrorMessage from '../components/errorMessage';
 
 const ACCESS_TOKEN_TIME = 1 * 60 * 1000;
 
@@ -19,6 +20,38 @@ export const AuthProvider = ({ children }) => {
         }
     });
 
+    const refreshIntervalRef = useRef(null);
+
+    const clearRefreshTimer = () => {
+        if (refreshIntervalRef.current) {
+            clearInterval(refreshIntervalRef.current);
+            refreshIntervalRef.current = null;
+        }
+    };
+
+    const startRefreshTimer = () => {
+        clearRefreshTimer();
+        refreshIntervalRef.current = setInterval(async () => {
+            try {
+                const data = await refreshApi();
+                if (data) {
+                    setUser(data);
+                    localStorage.setItem('user', JSON.stringify(data));
+                    setError(null);
+                } else {
+                    setUser(null);
+                    localStorage.removeItem('user');
+                    clearRefreshTimer();
+                }
+            } catch (err) {
+                setUser(null);
+                localStorage.removeItem('user');
+                setError(err.message || 'Ошибка обновления данных');
+                clearRefreshTimer();
+            }
+        }, ACCESS_TOKEN_TIME - 1000);
+    };
+
     useEffect(() => {
         const initialise = async () => {
             if (user) {
@@ -28,6 +61,7 @@ export const AuthProvider = ({ children }) => {
                         setUser(data);
                         localStorage.setItem('user', JSON.stringify(data));
                         setError(null);
+                        startRefreshTimer();
                     } else {
                         setUser(null);
                         localStorage.removeItem('user');
@@ -43,26 +77,10 @@ export const AuthProvider = ({ children }) => {
 
         initialise();
 
-        const interval = setInterval(async () => {
-            try {
-                const data = await refreshApi();
-                if (data) {
-                    setUser(data);
-                    localStorage.setItem('user', JSON.stringify(data));
-                    setError(null);
-                } else {
-                    setUser(null);
-                    localStorage.removeItem('user');
-                }
-            } catch (err) {
-                setUser(null);
-                localStorage.removeItem('user');
-                setError(err.message || 'Ошибка обновления данных');
-            }
-        }, ACCESS_TOKEN_TIME - 1000);
-
-        return () => clearInterval(interval);
-    }, [user]);
+        return () => {
+            clearRefreshTimer();
+        };
+    }, []);
 
     const login = async (login_, password) => {
         try {
@@ -70,6 +88,7 @@ export const AuthProvider = ({ children }) => {
             setUser(data);
             localStorage.setItem('user', JSON.stringify(data));
             setError(null);
+            startRefreshTimer();
             return true;
         } catch (e) {
             setError(e.message || 'Ошибка входа');
@@ -81,6 +100,7 @@ export const AuthProvider = ({ children }) => {
         localStorage.removeItem('user');
         setUser(null);
         setError(null);
+        clearRefreshTimer();
     };
 
     const value = {
@@ -94,7 +114,7 @@ export const AuthProvider = ({ children }) => {
 
     return (
         <AuthContext.Provider value={value}>
-            {!loading ? children : <Loading />}
+            {loading ? <Loading /> : children}
         </AuthContext.Provider>
     );
 };

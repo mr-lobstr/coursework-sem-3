@@ -1,0 +1,78 @@
+/* ==== ФОРМА В ПАНЕЛИ РЕДАКТИРОВАНИЯ ==== */
+.entity-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.entity-label {
+    font-size: 14px;
+    color: #475569;
+    margin-bottom: 2px;
+}
+
+/* поля формы (как qp-input) */
+.entity-form input,
+.entity-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    font-size: 14px;
+}
+
+/* если где-то будет textarea */
+.entity-form textarea {
+    min-height: 80px;
+    resize: vertical;
+}
+
+.entity-actions {
+    display: flex;
+    justify-content: flex-start;
+    gap: 10px;
+    padding-top: 10px;
+    margin-top: 12px;
+    border-top: 1px solid #e2e8f0;
+}
+
+
+/* общие стили – те же, что в entityView.css */
+.entity-save,
+.entity-edit,
+
+/* синяя (основная) */
+.entity-save,
+.entity-edit {
+    background: #2563eb;
+    color: #ffffff;
+}
+.entity-save:hover,
+.entity-edit:hover {
+    background: #1e40af;
+}
+
+
+.entity-confirm {
+    background-color: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: #1d4ed8;
+}
+
+
+.entity-error-banner {
+    background-color: #fee2e2;
+    border: 1px solid #fecaca;
+    color: #b91c1c;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 12px;
+    font-size: 14px;
+    white-space: pre-line;
+}

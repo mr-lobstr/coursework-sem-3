@@ -1,0 +1,117 @@
+.tr-wrapper {
+    margin-top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+/* ==== TOP ROW ==== */
+.tr-top-row {
+    display: flex;
+    align-items: stretch;
+    gap: 16px;
+}
+
+/* ==== BOXES ==== */
+.tr-box {
+    background: white;
+    border-radius: 12px;
+    padding: 14px 18px;
+    border: 2px solid #e5e7eb;
+    min-width: 220px;
+}
+
+.tr-box-title {
+    font-size: 14px;
+    opacity: 0.7;
+    margin-bottom: 5px;
+}
+
+.tr-box-value {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.tr-empty {
+    opacity: 0.5;
+}
+
+/* ==== GROUP SELECT ==== */
+.tr-select-wrapper {
+    display: flex;
+    align-items: center;
+}
+
+.tr-select {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 2px solid #d1d5db;
+    background: white;
+    font-size: 16px;
+}
+
+/* ==== STUDENTS LIST ==== */
+.tr-students-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tr-student-card {
+    padding: 14px 16px;
+    background: #f9fafb;
+    border-radius: 10px;
+    border: 2px solid #e5e7eb;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    transition: 0.15s;
+}
+
+.tr-student-card:hover {
+    background: #f3f4f6;
+}
+
+.tr-student-name-inline {
+    font-weight: 600;
+}
+
+.tr-val {
+    opacity: 0.9;
+}
+
+.tr-sep {
+    opacity: 0.4;
+}
+
+.tr-student-view {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.tr-student-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.tr-back-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 18px;
+    color: #2563eb;
+}
+
+.tr-student-name {
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.tr-loading {
+    opacity: 0.5;
+    font-size: 16px;
+}

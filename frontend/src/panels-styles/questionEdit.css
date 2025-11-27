@@ -1,0 +1,254 @@
+/* ============================================
+   OVERLAY
+============================================ */
+.qp-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 2000;
+    padding: 24px;
+    box-sizing: border-box;
+}
+
+/* ============================================
+   PANEL
+============================================ */
+.qp-panel {
+    width: 680px;
+    max-width: 95vw;
+    max-height: 82vh;
+    overflow-y: auto;
+
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 0px 28px 28px 28px;
+
+    box-shadow: 0 12px 40px rgba(15, 23, 42, 0.25);
+    box-sizing: border-box;
+}
+
+/* ============================================
+   HEADER
+============================================ */
+.qp-header {
+    position: sticky;
+    top: 0;
+    background: #ffffff;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    padding: 20px 0 12px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 5;
+}
+
+.qp-header h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.qp-close {
+    background: none;
+    border: none;
+    font-size: 26px;
+    cursor: pointer;
+    line-height: 1;
+    color: #475569;
+}
+.qp-close:hover {
+    color: #1e293b;
+}
+
+/* ============================================
+   BASE INPUTS
+============================================ */
+.qp-label {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    color: #374151;
+    margin-top: 14px;
+    margin-bottom: 4px;
+}
+
+.qp-label-tight {
+    margin-top: 10px;
+    margin-bottom: 2px;
+}
+
+.qp-input {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    font-size: 14px;
+    box-sizing: border-box;
+    background: #ffffff;
+}
+
+.qp-input:disabled {
+    background: #f1f5f9;
+    color: #6b7280;
+}
+
+/* TEXTAREA */
+.qp-textarea {
+    resize: vertical;
+    min-height: 80px;
+    margin-bottom: 16px;
+}
+
+/* ============================================
+   TWO COLUMN GRID
+============================================ */
+.qp-two-cols {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 24px;
+    margin: 20px 0 10px 0;
+    align-items: start;
+}
+
+.qp-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* ============================================
+   FLAGS
+============================================ */
+.qp-flag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: #374151;
+    margin-top: 4px;
+}
+
+.qp-check-flag {
+    transform: scale(1.2);
+    cursor: pointer;
+}
+
+/* ============================================
+   ANSWERS BLOCK
+============================================ */
+.qp-answers {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 8px;
+    margin-bottom: 10px;
+}
+
+.qp-answer-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+
+    padding: 10px;
+}
+
+/* зелёный фон выбранного варианта */
+.qp-answer-correct {
+    background: #dcfce7 !important;
+    border-color: #16a34a !important;
+}
+
+/* чекбокс выбора правильного ответа */
+.qp-check {
+    transform: scale(1.2);
+    cursor: pointer;
+    margin-top: 4px;
+}
+
+/* текст */
+.qp-answer-text {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    resize: none;
+    overflow: hidden;
+    font-size: 14px;
+    background: #ffffff;
+}
+
+/* remove button */
+.qp-remove {
+    border: none;
+    background: #fee2e2;
+    color: #b91c1c;
+    border-radius: 6px;
+    width: 21px;
+    height: 21px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.qp-remove:disabled {
+    opacity: 0.4;
+}
+
+/* add answer */
+.qp-add {
+    background: #dbeafe;
+    color: #1d4ed8;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 14px;
+    margin: 6px 0 14px 0;
+    transition: 0.2s;
+}
+.qp-add:hover {
+    background: #bfdbfe;
+}
+
+/* ============================================
+   ACTIONS
+============================================ */
+.qp-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 10px;
+}
+
+.qp-save {
+    background: #2563eb;
+    color: #ffffff;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 500;
+    transition: 0.2s;
+}
+.qp-save:hover {
+    background: #1e40af;
+}
+
+/* ============================================
+   RESPONSIVE
+============================================ */
+@media (max-width: 700px) {
+    .qp-two-cols {
+        grid-template-columns: 1fr;
+    }
+}
