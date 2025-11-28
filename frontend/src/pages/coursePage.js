@@ -20,14 +20,14 @@ import { getUsers } from '../api/users';
 import { getGroups } from '../api/groups';
 import { getTestsByCourse } from '../api/tests';
 
-import TeacherView from '../panels/teacherView';
-import GroupView from '../panels/groupView';
-import SubjectView from '../panels/subjectView';
-import CourseEdit from '../panels/courseEdit';
-import EntityPicker from '../panels/entityPicker';
-import TestEdit from '../panels/testEdit';
-import TestCard from '../components/testCard';
+import { TeacherViewPanel } from '../panels/teacherPanels';
+import { GroupViewPanel } from '../panels/groupPanels';
+import { SubjectViewPanel } from '../panels/subjectPanels';
+import { CourseEditPanel } from '../panels/coursePanels';
+import { EntityPickerPanel } from '../panels/entityPanels';
+import { TestEditPanel } from '../panels/testPanels'
 
+import TestCard from '../components/testCard';
 import ErrorMessage from '../components/errorMessage';
 
 import '../pages-styles/coursePage.css';
@@ -360,7 +360,7 @@ export default function CoursePage() {
             {/* ==== PANELS ==== */}
 
             {showEdit && (
-                <CourseEdit
+                <CourseEditPanel
                     course={course}
                     onClose={() => setShowEdit(false)}
                     onSaved={() => {
@@ -371,7 +371,7 @@ export default function CoursePage() {
             )}
 
             {selectedTeacher && (
-                <TeacherView
+                <TeacherViewPanel
                     item={selectedTeacher}
                     readOnly
                     onClose={() => setSelectedTeacher(null)}
@@ -379,7 +379,7 @@ export default function CoursePage() {
             )}
 
             {selectedGroup && (
-                <GroupView
+                <GroupViewPanel
                     item={selectedGroup}
                     readOnly
                     onClose={() => setSelectedGroup(null)}
@@ -387,7 +387,7 @@ export default function CoursePage() {
             )}
 
             {selectedSubject && (
-                <SubjectView
+                <SubjectViewPanel
                     item={selectedSubject}
                     readOnly
                     onClose={() => setSelectedSubject(null)}
@@ -395,7 +395,7 @@ export default function CoursePage() {
             )}
 
             {showTeacherPicker && (
-                <EntityPicker
+                <EntityPickerPanel
                     title="Выберите преподавателя"
                     fetchItems={(params) => getUsers({ ...params, role: 'teacher' })}
                     item={(t) => `${t.surname} ${t.name} ${t.middle_name || ''}`}
@@ -405,7 +405,7 @@ export default function CoursePage() {
             )}
 
             {showGroupPicker && (
-                <EntityPicker
+                <EntityPickerPanel
                     title="Выберите группу"
                     fetchItems={getGroups}
                     item={(g) => g.name}
@@ -415,7 +415,7 @@ export default function CoursePage() {
             )}
 
             {selectedTestToEdit && (
-                <TestEdit
+                <TestEditPanel
                     courseId={course.id}
                     onClose={() => setSelectedTestToEdit(null)}
                     onSaved={() => {

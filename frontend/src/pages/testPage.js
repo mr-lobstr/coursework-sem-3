@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import {
     useParams,
     useNavigate,
@@ -10,31 +11,17 @@ import {
 import { useAuth } from '../context/auth';
 import { useAccess } from '../context/access';
 
-import {
-    getTestById,
-    deleteTest
-} from '../api/tests';
+import { getTestById, deleteTest } from '../api/tests';
 import { getCourseById } from '../api/courses';
 import { getUserById } from '../api/users';
+import { getStudentTestAttempts } from '../api/students';
+import { getStudentResults } from '../api/results';
 
-import {
-    getStudentTestAttempts
-} from '../api/students';
-
-import {
-    getStudentResults
-} from '../api/results';
+import { TestEditPanel, TestInfo, TestResults } from '../panels/testPanels';
+import { TestQuestions} from '../panels/questionPanels';
+import { StudentTestStatusPanel, StudentAttemptsPanel } from '../panels/studentPanels';
 
 import ErrorMessage from '../components/errorMessage';
-import TestEditPanel from '../panels/testEdit';
-import TestInfo from '../panels/testInfo';
-import TestQuestions from '../panels/questionPanels';
-import StudentTestStatusPanel from '../panels/studentTestStatus';
-import StudentAttemptsPanel from '../panels/studentsAttempts';
-import TestResults from '../panels/testResults';
-
-
-import { ChevronLeft } from 'lucide-react';
 
 import '../pages-styles/testPage.css';
 import '../pages-styles/adminPage.css';

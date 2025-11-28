@@ -10,9 +10,10 @@ import {
 import { getSubjectById } from "../api/subjects";
 import { getUserById } from "../api/users";
 
-import CoursesListPanel from "../panels/courseList";
-import SubjectView from "../panels/subjectView";
-import TeacherView from "../panels/teacherView";
+import { CourseListPanel } from "../panels/coursePanels";
+import { SubjectViewPanel } from "../panels/subjectPanels";
+import { TeacherViewPanel } from "../panels/teacherPanels";
+
 import ErrorMessage from "../components/errorMessage";
 
 import "../pages-styles/studentPage.css";
@@ -164,7 +165,7 @@ export default function StudentPage() {
             />
 
             {/* MAIN LIST PANEL */}
-            <CoursesListPanel
+            <CourseListPanel
                 courses={filtered}
                 subjects={subjects}
                 authors={authors}
@@ -178,7 +179,7 @@ export default function StudentPage() {
 
             {/* SUBJECT VIEW */}
             {selectedSubject && (
-                <SubjectView
+                <SubjectViewPanel
                     item={selectedSubject}
                     readOnly
                     onClose={() => setSelectedSubject(null)}
@@ -187,7 +188,7 @@ export default function StudentPage() {
 
             {/* TEACHER VIEW */}
             {selectedTeacher && (
-                <TeacherView
+                <TeacherViewPanel
                     item={selectedTeacher}
                     readOnly
                     onClose={() => setSelectedTeacher(null)}

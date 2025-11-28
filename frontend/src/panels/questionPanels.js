@@ -14,7 +14,7 @@ import { ChevronUp, ChevronDown, X } from "lucide-react";
 import "../panels-styles/questionPanels.css";
 
 
-export default function TestQuestions({ courseId, testId, testName, canEdit }) {
+export function TestQuestions({ courseId, testId, testName, canEdit }) {
     const [questions, setQuestions] = useState([]);
     const [activeIndex, setActiveIndex] = useState(0);
 

@@ -1,13 +1,85 @@
-import { useState } from 'react';
-import { resetUserPassword } from '../api/users';
-import ErrorMessage from '../components/errorMessage';
-
+import { useEffect, useState } from 'react';
+import { useAuth } from '../context/auth';
+import { useNavigate } from 'react-router-dom';
+import { getRoles, resetUserPassword } from '../api/users';
 import { LimitedInput } from '../components/limitedInput';
 
+import '../panels-styles/profile.css';
 import '../panels-styles/entityCommon.css';
 import '../panels-styles/entityEdit.css';
 
-export default function UserProfileEditPanel({ profile, onSave, onClose, isNew }) {
+export function ProfilePanel({ onClose }) {
+    const { user, setError } = useAuth();
+    const navigate = useNavigate();
+    const [roleLabel, setRoleLabel] = useState('');
+
+    useEffect(() => {
+        const loadRole = async () => {
+            try {
+                const roles = await getRoles();
+                const found = roles.find(r => r.id === user.role_id);
+                if (!found) return;
+                const map = {
+                    admin: 'Администратор',
+                    teacher: 'Преподаватель',
+                    student: 'Студент'
+                };
+                const translated = map[found.name] || found.name;
+                setRoleLabel(translated);
+            } catch (e) {
+                setError(e.message || 'Ошибка получения роли');
+            }
+        };
+
+        if (user) loadRole();
+    }, [user, setError]);
+
+    if (!user) return null;
+
+    const handleCopyLogin = () => {
+        navigator.clipboard.writeText(user.login);
+    };
+
+    const handleChangePassword = () => {
+        onClose();
+        navigate('/password-change');
+    };
+
+    return (
+        <div className="profile-overlay" onClick={onClose}>
+            <div className="profile-panel" onClick={e => e.stopPropagation()}>
+                <button className="profile-close" onClick={onClose}>×</button>
+
+                <div className="profile-content">
+                    <div className="profile-name">
+                        {user.surname} {user.name} {user.middle_name}
+                    </div>
+
+                    {roleLabel && <div className="profile-role">{roleLabel}</div>}
+
+                    <div className="profile-bottom">
+                        <div
+                            className="profile-login"
+                            onClick={handleCopyLogin}
+                            title="Нажмите, чтобы скопировать логин"
+                        >
+                            {user.login}
+                        </div>
+
+                        <button
+                            className="profile-password"
+                            onClick={handleChangePassword}
+                        >
+                            Сменить пароль
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );    
+}
+
+export function UserProfileEditPanel({ profile, onSave, onClose, isNew }) {
     const [surname, setSurname] = useState(profile?.surname || '');
     const [name, setName] = useState(profile?.name || '');
     const [middleName, setMiddleName] = useState(profile?.middle_name || '');
@@ -64,9 +136,7 @@ export default function UserProfileEditPanel({ profile, onSave, onClose, isNew }
     const handleResetPassword = async () => {
         try {
             await resetUserPassword(profile.id);
-            setInfo(
-                'Пароль успешно сброшен. Пользователь должен сменить его при следующем входе.'
-            );
+            setInfo('Пароль успешно сброшен. Пользователь должен сменить его при следующем входе.');
             setPasswordStatus('reset');
         } catch (err) {
             setError('Не удалось сбросить пароль');
@@ -83,13 +153,6 @@ export default function UserProfileEditPanel({ profile, onSave, onClose, isNew }
                         </h2>
                         <button className="entity-close" onClick={onClose}>×</button>
                     </div>
-
-{/* 
-                    <button className="entity-close" onClick={onClose}>×</button>
-
-                    <h3 className="entity-title">
-                        
-                    </h3> */}
 
                     <form onSubmit={handleSave} className="entity-form">
 

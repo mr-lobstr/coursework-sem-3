@@ -6,10 +6,10 @@ import { getTeacherCourses } from '../api/courses';
 import { getSubjectById } from '../api/subjects';
 import { getUserById } from '../api/users';
 
-import CourseListPanel from '../panels/courseList';
-import SubjectView from '../panels/subjectView';
-import TeacherView from '../panels/teacherView';
-import CourseEdit from '../panels/courseEdit';
+import { CourseListPanel, CourseEditPanel } from '../panels/coursePanels';
+import { SubjectViewPanel } from '../panels/subjectPanels';
+import { TeacherViewPanel } from '../panels/teacherPanels';
+
 import ErrorMessage from '../components/errorMessage';
 
 import '../pages-styles/teacherPage.css';
@@ -148,7 +148,7 @@ export default function TeacherPage() {
 
             {/* SUBJECT VIEW */}
             {selectedSubject && (
-                <SubjectView
+                <SubjectViewPanel
                     item={selectedSubject}
                     readOnly
                     onClose={() => setSelectedSubject(null)}
@@ -157,7 +157,7 @@ export default function TeacherPage() {
 
             {/* TEACHER VIEW */}
             {selectedTeacher && (
-                <TeacherView
+                <TeacherViewPanel
                     item={selectedTeacher}
                     readOnly
                     onClose={() => setSelectedTeacher(null)}
@@ -166,7 +166,7 @@ export default function TeacherPage() {
 
             {/* CREATE COURSE */}
             {showCreatePanel && (
-                <CourseEdit
+                <CourseEditPanel
                     onClose={() => setShowCreatePanel(false)}
                     onSaved={() => {
                         setShowCreatePanel(false);

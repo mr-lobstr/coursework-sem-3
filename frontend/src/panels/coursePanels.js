@@ -1,21 +1,22 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/auth';
-
 import { createCourse, updateCourse } from '../api/courses';
 import { getSubjects } from '../api/subjects';
 import { LimitedInput, LimitedTextarea } from '../components/limitedInput';
 import { Edit3 } from 'lucide-react';
+import { EntityPickerPanel } from './entityPanels';
 
-import EntityPickerPanel from './entityPicker';
 import ErrorMessage from '../components/errorMessage';
+import CourseCard from "../components/courseCard";
 
 import '../panels-styles/entityCommon.css';
 import '../panels-styles/entityEdit.css';
+import "../panels-styles/courseList.css";
 
-export default function CourseEdit({ course, onClose, onSaved }) {
+export function CourseEditPanel({ course, onClose, onSaved }) {
     const { user } = useAuth();
 
-    const isEdit = !!course;  // 🔥 добавлено
+    const isEdit = !!course;
 
     const [name, setName] = useState('');
     const [semester, setSemester] = useState('');
@@ -27,7 +28,6 @@ export default function CourseEdit({ course, onClose, onSaved }) {
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
 
-    // Подгружаем данные при редактировании
     useEffect(() => {
         if (isEdit) {
             setName(course.name || '');
@@ -69,16 +69,14 @@ export default function CourseEdit({ course, onClose, onSaved }) {
         setLoading(true);
         try {
             if (isEdit) {
-                // 🔥 режим редактирования
                 await updateCourse(course.id, payload);
             } else {
-                // 🔥 режим создания
                 payload.author_id = user.id;
                 await createCourse(payload);
             }
 
             onSaved && onSaved();
-        } catch (err) {
+        } catch {
             setError(isEdit ? 'Не удалось сохранить изменения' : 'Не удалось создать курс');
         } finally {
             setLoading(false);
@@ -94,7 +92,7 @@ export default function CourseEdit({ course, onClose, onSaved }) {
                 >
                     <div className="entity-header">
                         <h2 className="entity-title">
-                        {isEdit ? 'Редактирование курса' : 'Создание курса'}
+                            {isEdit ? 'Редактирование курса' : 'Создание курса'}
                         </h2>
                         <button
                             className="entity-close"
@@ -185,5 +183,56 @@ export default function CourseEdit({ course, onClose, onSaved }) {
                 />
             )}
         </>
+    );
+}
+
+export function CourseListPanel({
+    courses,
+    subjects,
+    authors,
+    search,
+    semester,
+    subject,
+    onOpenCourse,
+    onOpenSubject,
+    onOpenAuthor
+}) {
+    const filteredCourses = useMemo(() => {
+        return courses.filter(c => {
+            if (search && !c.name.toLowerCase().includes(search.toLowerCase()))
+                return false;
+
+            if (semester !== "all" && c.semester_number !== Number(semester))
+                return false;
+
+            if (subject !== "all" && c.subject_id !== Number(subject))
+                return false;
+
+            return true;
+        });
+    }, [courses, search, semester, subject]);
+
+
+    return (
+        <div className="course-list-panel">
+            {filteredCourses.length ? (
+                <div className="course-list-grid">
+                    {filteredCourses.map(course => (
+                        <CourseCard
+                            key={course.id}
+                            course={course}
+                            subject={subjects[course.subject_id]}
+                            author={authors[course.author_id]}
+                            isAuthor={false}
+                            onOpenCourse={() => onOpenCourse(course.id)}
+                            onOpenSubject={() => onOpenSubject(course.subject_id)}
+                            onOpenAuthor={() => onOpenAuthor(course.author_id)}
+                        />
+                    ))}
+                </div>
+            ) : (
+                <div className="course-list-empty">Курсов не найдено</div>
+            )}
+        </div>
     );
 }

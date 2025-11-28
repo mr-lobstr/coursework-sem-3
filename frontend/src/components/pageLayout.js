@@ -1,10 +1,8 @@
-// components/pageLayout.js
-
 import { useState } from "react";
 import { useAuth } from "../context/auth";
 import { useNavigate, Outlet } from "react-router-dom";
 
-import ProfilePanel from "../panels/profile";
+import { ProfilePanel } from "../panels/userProfilePanels";
 import ErrorMessage from "../components/errorMessage";
 
 import "../components-styles/pageLayout.css";

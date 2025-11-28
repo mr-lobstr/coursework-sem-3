@@ -5,21 +5,12 @@ import { getTeachers } from '../api/teachers';
 import { getSubjects } from '../api/subjects';
 import { getGroups } from '../api/groups';
 
-import EntityPanel from '../panels/entityPanel';
-
-import AdminViewPanel from '../panels/adminView';
-import AdminEditPanel from '../panels/adminEdit';
-
-import TeacherViewPanel from '../panels/teacherView';
-import TeacherEditPanel from '../panels/teacherEdit';
-
-import SubjectViewPanel from '../panels/subjectView';
-import SubjectEditPanel from '../panels/subjectEdit';
-
-import GroupEditPanel from '../panels/groupEdit';
-import GroupViewPanel from '../panels/groupView';
-
-import StudentsPanel from '../panels/studentsPanel';
+import { EntityPanel } from '../panels/entityPanels';
+import { AdminViewPanel, AdminEditPanel } from '../panels/adminPanels'
+import { TeacherEditPanel, TeacherViewPanel } from '../panels/teacherPanels';
+import { SubjectEditPanel, SubjectViewPanel } from '../panels/subjectPanels';
+import { GroupEditPanel, GroupViewPanel } from '../panels/groupPanels';
+import { StudentsPanel } from '../panels/studentPanels';
 
 import '../pages-styles/adminPage.css';
 
