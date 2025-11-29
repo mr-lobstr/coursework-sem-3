@@ -7,6 +7,7 @@
 #include <chrono>
 #include <charconv>
 #include <boost/range/iterator_range.hpp>
+#include <nlohmann/json.hpp>
 
 
 template <class Container, class = void>
@@ -73,5 +74,14 @@ using Timestamp = std::chrono::system_clock::time_point;
 std::string strTime(Timestamp const&);
 std::string strTimeWithMs(Timestamp const&);
 Timestamp parseTimestamp(std::string const&);
+
+std::chrono::duration<double> getTimeFromConfig(nlohmann::json const&);
+
+template <class D>
+D getTimeFromConfig(nlohmann::json const& j) {
+    return std::chrono::duration_cast<D>(
+        getTimeFromConfig(j)
+    );
+}
 
 #endif

@@ -1,0 +1,37 @@
+services:
+    database:
+        image: testing_system_database_image:1
+        container_name: database
+        build: ./database
+        networks:
+            - backend_net
+
+    backend:
+        image: testing_system_backend_image:1
+        container_name: backend
+        build: ./backend
+        command: ["./backend", "./backend_data/config.json"]
+        volumes:
+            - ./backend_data:/app/backend_data
+        logging:
+            driver: "local"
+        networks:
+            - backend_net
+            - frontend_net
+        depends_on:
+            - database
+
+    frontend:
+        image: testing_system_frontend_image:1
+        container_name: frontend
+        build: ./frontend
+        networks:
+            - frontend_net
+        ports:
+            - "8080:80"
+        depends_on:
+            - backend
+
+networks:
+    backend_net:
+    frontend_net:

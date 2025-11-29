@@ -23,6 +23,10 @@ const string secret = "super_secret_key";
 
 namespace {
 string accessToken(User const& user, string const& secret) {
+    auto expiries = getTimeFromConfig(
+        App::app().config().at("app").at("lifetime_access_token")
+    );
+
     auto token = jwt::create<traits>()
         .set_type("access_token")
         .set_issuer("auth_server")
@@ -37,6 +41,10 @@ string accessToken(User const& user, string const& secret) {
 
 
 string refreshToken(User const& user, string const& secret) {
+    auto expiries = getTimeFromConfig(
+        App::app().config().at("app").at("lifetime_refresh_token")
+    );
+
     auto token = jwt::create<traits>()
         .set_type("refresh_token")
         .set_issuer("auth_server")

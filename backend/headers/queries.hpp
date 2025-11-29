@@ -4,41 +4,35 @@
 #include "query_base.hpp"
 
 #define IS_QBASE(T) std::is_same_v<std::decay_t<T>, QueryBase>
-#define IS_INVOKE(m, Ts) std::is_invocable_v<&QueryBase::m, Ts...>
+#define IS_INVOKE(m, Ts) std::is_invocable_v<decltype(QueryBase::m), Ts...>
 
-#define TEMPLATE_AND_BASE_CONSTRUCTOR(C, m)                         \
+#define BASE_CONSTRUCTOR(C)                         \
     template <class T, class=std::enable_if_t<IS_QBASE(T)>>         \
     explicit                                                        \
     C(T&& t)                                                        \
-        : QueryBase(std::forward<T>(t))                             \  
-    {}                                                              \
-                                                                    \
-    template <class... Ts, class=std::enable_if_t<IS_INVOKE(m, Ts)>>\
-    explicit                                                        \
-    C(Ts&&... ts) {                                                 \
-        to<C>().m(std::forward<Ts>(ts)...);                         \
-    }
+        : QueryBase(std::forward<T>(t))                             \
+    {}                                                              
 
 struct Insert: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Insert, insert)
+    BASE_CONSTRUCTOR(Insert)
 
     using QueryBase::values;
 };
 
 struct Update: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Update, update)
+    BASE_CONSTRUCTOR(Update)
 
     using QueryBase::set;
 };
 
 struct Set: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Set, set)
+    BASE_CONSTRUCTOR(Set)
 
     using QueryBase::where;
 };
 
 struct Delete: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Delete, delete_)
+    BASE_CONSTRUCTOR(Delete)
 
     using QueryBase::where;
 };
@@ -53,42 +47,42 @@ struct Select: public QueryBase {
         to<Select>().select(colNames);
     }
 
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Select, select)
+    BASE_CONSTRUCTOR(Select)
     
     using QueryBase::from;
     using QueryBase::fromFunc;
 };
 
 struct From: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(From, from)
+    BASE_CONSTRUCTOR(From)
 
     using QueryBase::where;
     using QueryBase::order;
 };
 
 struct Where: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Where, where)
+    BASE_CONSTRUCTOR(Where)
 
     using QueryBase::order;
 };
 
 struct Order: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Order, order)
+    BASE_CONSTRUCTOR(Order)
 };
 
 struct Values: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Values, values)
+    BASE_CONSTRUCTOR(Values)
 
     using QueryBase::returning;
 };
 
 struct Returning: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Returning, returning)
+    BASE_CONSTRUCTOR(Returning)
 };
 
 
 struct Func: public QueryBase {
-    TEMPLATE_AND_BASE_CONSTRUCTOR(Func, func)
+    BASE_CONSTRUCTOR(Func)
 };
 
 struct Query: QueryBase {
@@ -126,7 +120,7 @@ struct Query: QueryBase {
     using QueryBase::fromFunc;
 };
 
-#undef TEMPLATE_AND_BASE_CONSTRUCTOR
+#undef BASE_CONSTRUCTOR
 #undef IS_INVOKE
 #undef IS_QBASE
 

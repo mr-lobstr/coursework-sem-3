@@ -30,23 +30,22 @@ void Logger::run() {
         throw Runtime("log file not specified");
     }
     logFile_ << buff_.str();
-    cout << buff_.str();
 }
 
 
 void Logger::log(string_view str) {
     auto mess = "[%s] (%s) %s"_fmt
         % this_thread::get_id()
-        % strTime(system_clock::now())
+        % strTimeWithMs(system_clock::now())
         % str;
 
     lock_guard<mutex> guard(logMtx_);
+    cout << mess << '\n';
+    
     if (logFile_.is_open()) {
         logFile_ << mess << '\n';
-        cout << mess << '\n';
     } else {
         buff_ << mess << '\n';
-        cout << mess << '\n';
     }
 }
 

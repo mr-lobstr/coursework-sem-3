@@ -72,13 +72,6 @@ BEFORE INSERT ON attempts
 FOR EACH ROW
 EXECUTE FUNCTION set_attempt_number_and_check_limit();
 
-CREATE TRIGGER trg_attempt_number
-BEFORE INSERT ON attempts
-FOR EACH ROW
-EXECUTE FUNCTION set_attempt_number_and_check_limit();
-
--- DROP TRIGGER IF EXISTS trg_attempt_number ON attempts;
-
 CREATE OR REPLACE FUNCTION check_student_access_to_test()
 RETURNS TRIGGER AS $$
 DECLARE

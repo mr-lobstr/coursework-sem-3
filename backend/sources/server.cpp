@@ -1,4 +1,3 @@
-#include <iostream>
 #include "../headers/server.hpp"
 #include "../headers/listener.hpp"
 #include "../headers/app.hpp"

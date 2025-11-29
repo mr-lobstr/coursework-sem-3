@@ -14,7 +14,7 @@ export default function ErrorMessage({ message, onClose }) {
                     <h2>Ошибка</h2>
                 </div>
                 <div className="error-content">
-                    {message}
+                    {typeof message === 'string' ? message : JSON.stringify(message)}
                 </div>
                 <div className="error-actions">
                     <button

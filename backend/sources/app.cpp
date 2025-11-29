@@ -65,7 +65,7 @@ void App::run() {
     LogGuard guard {"application stop"};
 
     logger_.logFile(
-        config_.at("app").value("log_file", "log.txt")
+        config_.at("app").at("log_file").get<string>()
     );
     
     logger_.run();
@@ -89,10 +89,10 @@ namespace {
         return (
             "dbname=%s user=%s password=%s host=%s port=%d"_fmt
             % db.at("name").get<string>()
-            % db.value("user", "postgres")
-            % db.value("password", "root")
-            % db.value("host", "localhost")
-            % db.value("port", 5432)
+            % db.at("user").get<string>()
+            % db.at("password").get<string>()
+            % db.at("host").get<string>()
+            % db.at("port").get<int>()
         ).str();
     }
 }
@@ -100,8 +100,23 @@ namespace {
 
 connection& App::dbConnection() const {
     thread_local auto conn = [this] {
-        connection conn{connectionParams(config_)};
-        log("new database connection");
+        auto conn = [this] {
+            while (true) {
+                try {
+                    return connection{connectionParams(config_)};
+                } catch (broken_connection const&) {
+                    log("failed database connection");
+                    this_thread::sleep_for(chrono::seconds{1});
+                }
+            }
+        }();
+
+        log(
+            "new database connection: %s:%s %s"
+          , conn.hostname()
+          , conn.port()
+          , conn.dbname()
+        );
 
         for (auto prep : preps) {
             prep(conn);
@@ -109,8 +124,9 @@ connection& App::dbConnection() const {
         
         return conn;
     }();
+    
     return conn;
-}
+} 
 
 
 Transaction App::newTransaction() const {
@@ -126,14 +142,13 @@ void App::init() {
         return;
     }
 
-    auto root = User{}
+    auto root = User
+        {
+            config_.at("app").at("default_admin")
+        }
         .role(Role::admin)
-        .login("root")
-        .surname("-")
-        .name("-")
-        .middleName("-")
-        .password("1234")
-        .passwordStatus("set_admin");
+        .passwordStatus("set_admin")
+        .passwordRehash();
 
     try {
         Users{txn}.post(root);

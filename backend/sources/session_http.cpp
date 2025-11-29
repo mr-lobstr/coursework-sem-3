@@ -30,12 +30,11 @@ void SessionHTTP::run() {
 
 void SessionHTTP::do_read() {
     request_ = {};
-    auto time = App::app()
-        .config()
-        .at("app")
-        .value("user_waiting_time_sec", 900);
 
-    stream_.expires_after(chrono::seconds(time));
+    auto expiries = getTimeFromConfig<chrono::seconds>(
+        App::app().config().at("app").at("user_waiting")
+    );
+    stream_.expires_after(expiries);
 
     async_read(
         stream_,

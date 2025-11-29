@@ -1,0 +1,40 @@
+{
+    "app": {
+        "ip": "0.0.0.0",
+        "port": 10000,
+        "max_threads_cnt": 3,
+
+        "log_file": "log.txt",
+
+        "user_waiting": {
+            "count": 5,
+            "duration": "minutes"
+        },
+
+        "lifetime_access_token": {
+            "count": 15,
+            "duration": "minutes"
+        },
+
+        "lifetime_refresh_token": {
+            "count": 3,
+            "duration": "hours"
+        },
+
+        "default_admin": {
+            "login": "root",
+            "surname": "-",
+            "name": "-",
+            "middle_name": "-",
+            "password": "pass_1234"
+        }
+    },
+
+    "database": {
+        "name": "testing_system_db",
+        "user": "postgres",
+        "password": "root",
+        "host": "database",
+        "port": 5432
+    }
+}
