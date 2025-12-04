@@ -27,7 +27,7 @@ try {
     if (argc > 1) {
         try {
             auto customConfig = readConfig(argv[1]);
-            config.merge_patch(customConfig);
+            config.merge_patch(customConfig.at("backend"));
         } catch (exception const& e) {
             log("%s, used default configuration", e.what());
         }

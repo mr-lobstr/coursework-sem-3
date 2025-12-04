@@ -10,9 +10,9 @@ services:
         image: testing_system_backend_image:1
         container_name: backend
         build: ./backend
-        command: ["./backend", "./backend_data/config.json"]
+        command: ["./backend", "./config.json"]
         volumes:
-            - ./backend_data:/app/backend_data
+            - config.json:/app/config.json
         logging:
             driver: "local"
         networks:

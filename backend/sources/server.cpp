@@ -11,9 +11,9 @@ using sys_error = boost::system::system_error;
 
 Server::Server(json const& j)
     : Server {
-        j.at("app").value("ip", "127.0.0.1")
-      , j.at("app").value("port", 10000)
-      , j.at("app").value("max_threads_cnt", 2) - 1
+        j.value("ip", "127.0.0.1")
+      , j.value("port", 10000)
+      , j.value("max_threads_cnt", 2) - 1
     }
 {}
 
@@ -46,7 +46,7 @@ try {
     createListener();
     signalsAwaiting();
     threadsRun();
-}  catch(sys_error const& e) {
+} catch(sys_error const& e) {
     log("system error: %s", e.what());
 } catch(exception const& e) {
     log("error: %s", e.what());

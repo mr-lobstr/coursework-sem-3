@@ -65,7 +65,7 @@ void App::run() {
     LogGuard guard {"application stop"};
 
     logger_.logFile(
-        config_.at("app").at("log_file").get<string>()
+        config_.at("log_file").get<string>()
     );
     
     logger_.run();
@@ -84,7 +84,7 @@ io_context& App::ioContext() const {
 
 namespace {
     auto connectionParams(json const& j) {
-        auto const& db = j.at("database");
+        auto const& db = j.at("database_connection");
 
         return (
             "dbname=%s user=%s password=%s host=%s port=%d"_fmt

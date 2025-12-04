@@ -32,7 +32,7 @@ void SessionHTTP::do_read() {
     request_ = {};
 
     auto expiries = getTimeFromConfig<chrono::seconds>(
-        App::app().config().at("app").at("user_waiting")
+        App::app().config().at("user_waiting")
     );
     stream_.expires_after(expiries);
 
