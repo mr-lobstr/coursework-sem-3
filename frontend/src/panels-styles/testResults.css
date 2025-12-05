@@ -5,14 +5,12 @@
     gap: 20px;
 }
 
-/* ==== TOP ROW ==== */
 .tr-top-row {
     display: flex;
     align-items: stretch;
     gap: 16px;
 }
 
-/* ==== BOXES ==== */
 .tr-box {
     background: white;
     border-radius: 12px;
@@ -36,7 +34,6 @@
     opacity: 0.5;
 }
 
-/* ==== GROUP SELECT ==== */
 .tr-select-wrapper {
     display: flex;
     align-items: center;
@@ -50,7 +47,6 @@
     font-size: 16px;
 }
 
-/* ==== STUDENTS LIST ==== */
 .tr-students-list {
     display: flex;
     flex-direction: column;

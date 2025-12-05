@@ -1,4 +1,3 @@
-/* ==== ФОРМА В ПАНЕЛИ РЕДАКТИРОВАНИЯ ==== */
 .entity-form {
     display: flex;
     flex-direction: column;
@@ -12,7 +11,6 @@
     margin-bottom: 2px;
 }
 
-/* поля формы (как qp-input) */
 .entity-form input,
 .entity-form textarea {
     width: 100%;
@@ -23,7 +21,6 @@
     font-size: 14px;
 }
 
-/* если где-то будет textarea */
 .entity-form textarea {
     min-height: 80px;
     resize: vertical;
@@ -39,11 +36,9 @@
 }
 
 
-/* общие стили – те же, что в entityView.css */
 .entity-save,
 .entity-edit,
 
-/* синяя (основная) */
 .entity-save,
 .entity-edit {
     background: #2563eb;

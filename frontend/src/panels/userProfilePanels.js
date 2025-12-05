@@ -3,6 +3,7 @@ import { useAuth } from '../context/auth';
 import { useNavigate } from 'react-router-dom';
 import { getRoles, resetUserPassword } from '../api/users';
 import { LimitedInput } from '../components/limitedInput';
+import ErrorMessage from '../components/errorMessage'
 
 import '../panels-styles/profile.css';
 import '../panels-styles/entityCommon.css';
@@ -93,10 +94,14 @@ export function UserProfileEditPanel({ profile, onSave, onClose, isNew }) {
     const validatePassword = (pwd) => {
         return (
             pwd.length >= 8 &&
-            /[A-Za-zА-Яа-я]/.test(pwd) &&
+            /[A-Za-z]/.test(pwd) &&
             /\d/.test(pwd) &&
             /[!@_$=+-]/.test(pwd)
         );
+    };
+
+    const validateLogin = (pwd) => {
+        return /^[A-Za-z0-9!@_$=+\-]+$/.test(login);
     };
 
     const handleSave = (e) => {
@@ -116,11 +121,21 @@ export function UserProfileEditPanel({ profile, onSave, onClose, isNew }) {
                 return;
             }
 
+            if (!validateLogin(login)) {
+                setError(
+                    'Логин может содержать только следующие символы:\n' +
+                    ' - латинские буквы (A-Z/a-z);\n' +
+                    ' - цифры;\n' +
+                    ' - спецсимволы (!@_$=+-).'
+                );
+                return;
+            }
+
             if (!validatePassword(password)) {
                 setError(
                     'Требования к паролю:\n' +
                     ' - минимум 8 символов;\n' +
-                    ' - содержит буквы (A-Z/А-Я);\n' +
+                    ' - содержит буквы (A-Z/a-z);\n' +
                     ' - содержит цифры;\n' +
                     ' - содержит спецсимволы (!@_$=+-).'
                 );
@@ -220,11 +235,10 @@ export function UserProfileEditPanel({ profile, onSave, onClose, isNew }) {
 
                     {info && <div className="entity-confirm">{info}</div>}
 
-                    {error && (
-                        <div className="entity-error-banner">
-                            {error}
-                        </div>
-                    )}
+                    {error && <ErrorMessage
+                        message={error}
+                        onClose={() => setError(null)}
+                    />}
                 </div>
             </div>
         </>

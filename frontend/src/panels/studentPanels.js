@@ -50,7 +50,7 @@ export function StudentEditPanel({ student, onClose, onSaved, defaultGroup }) {
                             const g = await getGroupById(data.group_id);
                             setGroup(g);
                         }
-                    } catch {}
+                    } catch { }
                 })();
             }
         } else if (defaultGroup) {
@@ -569,6 +569,7 @@ export default function StudentViewPanel({ item, onClose, onUpdated, readOnly = 
     const [data, setData] = useState(null);
     const [group, setGroup] = useState(null);
     const [showEdit, setShowEdit] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
     const [showGroup, setShowGroup] = useState(false);
     const [error, setError] = useState(null);
 
@@ -580,7 +581,7 @@ export default function StudentViewPanel({ item, onClose, onUpdated, readOnly = 
 
                 const g = await getGroupById(d.group_id);
                 setGroup(g);
-            } catch {}
+            } catch { }
         };
         load();
     }, [student.id]);
@@ -591,6 +592,7 @@ export default function StudentViewPanel({ item, onClose, onUpdated, readOnly = 
             onUpdated && onUpdated();
             onClose();
         } catch {
+            setConfirmDelete(true);
             setError('Не удалось удалить студента');
         }
     };
@@ -658,6 +660,31 @@ export default function StudentViewPanel({ item, onClose, onUpdated, readOnly = 
                             <button className="entity-delete" onClick={handleDelete}>
                                 Удалить
                             </button>
+                        </div>
+                    )}
+
+                    {!readOnly && confirmDelete && (
+                        <div className="qdel-overlay">
+                            <div className="qdel-panel">
+                                <h3 className="qdel-title">Удалить c зависимостями?</h3>
+                                <p className="qdel-message">
+                                    Есть связанные данные. Удалить принудительно?
+                                </p>
+                                <div className="qdel-actions">
+                                    <button
+                                        className="qdel-btn qdel-confirm"
+                                        onClick={() => handleDelete('yes')}
+                                    >
+                                        Да
+                                    </button>
+                                    <button
+                                        className="qdel-btn qdel-cancel"
+                                        onClick={() => setConfirmDelete(false)}
+                                    >
+                                        Нет
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     )}
                 </div>

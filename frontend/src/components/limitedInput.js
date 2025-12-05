@@ -1,4 +1,3 @@
-// src/components/limitedInput.js
 import { useState, useEffect, useRef } from "react";
 import "../components-styles/limitedInput.css";
 

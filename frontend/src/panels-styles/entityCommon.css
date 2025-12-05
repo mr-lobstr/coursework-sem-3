@@ -96,7 +96,7 @@
     bottom: -18px;
     right: 2px;
     font-size: 11px;
-    color: #9ca3af; /* светло-серый */
+    color: #9ca3af;
     user-select: none;
     pointer-events: none;
 }

@@ -1,6 +1,3 @@
-/* ============================================
-   OVERLAY
-============================================ */
 .qp-overlay {
     position: fixed;
     inset: 0;
@@ -13,9 +10,7 @@
     box-sizing: border-box;
 }
 
-/* ============================================
-   PANEL
-============================================ */
+
 .qp-panel {
     width: 680px;
     max-width: 95vw;
@@ -30,9 +25,7 @@
     box-sizing: border-box;
 }
 
-/* ============================================
-   HEADER
-============================================ */
+
 .qp-header {
     position: sticky;
     top: 0;
@@ -65,9 +58,7 @@
     color: #1e293b;
 }
 
-/* ============================================
-   BASE INPUTS
-============================================ */
+
 .qp-label {
     display: block;
     font-size: 14px;
@@ -97,16 +88,13 @@
     color: #6b7280;
 }
 
-/* TEXTAREA */
 .qp-textarea {
     resize: vertical;
     min-height: 80px;
     margin-bottom: 16px;
 }
 
-/* ============================================
-   TWO COLUMN GRID
-============================================ */
+
 .qp-two-cols {
     display: grid;
     grid-template-columns: auto 1fr;
@@ -121,9 +109,6 @@
     gap: 14px;
 }
 
-/* ============================================
-   FLAGS
-============================================ */
 .qp-flag {
     display: flex;
     align-items: center;
@@ -138,9 +123,6 @@
     cursor: pointer;
 }
 
-/* ============================================
-   ANSWERS BLOCK
-============================================ */
 .qp-answers {
     display: flex;
     flex-direction: column;
@@ -215,9 +197,7 @@
     background: #bfdbfe;
 }
 
-/* ============================================
-   ACTIONS
-============================================ */
+
 .qp-actions {
     display: flex;
     justify-content: flex-end;
@@ -239,18 +219,12 @@
     background: #1e40af;
 }
 
-/* ============================================
-   RESPONSIVE
-============================================ */
 @media (max-width: 700px) {
     .qp-two-cols {
         grid-template-columns: 1fr;
     }
 }
 
-/* ============================================
-   TEST QUESTIONS LIST (from testQuestions.css)
-============================================ */
 
 .questions-container {
     width: 100%;
@@ -497,9 +471,6 @@
     font-style: italic;
 }
 
-/* ============================================
-   DELETE CONFIRMATION MODAL
-============================================ */
 .qdel-overlay {
     position: fixed;
     inset: 0;

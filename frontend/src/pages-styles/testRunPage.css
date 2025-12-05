@@ -50,8 +50,8 @@
 }
 
 .answer-selected {
-    background: #e0f2fe;            /* мягкий голубой */
-    border: 1px solid #0284c7;      /* яркая голубая рамка */
+    background: #e0f2fe;         
+    border: 1px solid #0284c7;
     color: #075985;
 }
 
@@ -96,7 +96,7 @@
 
 .question-nav-row {
     display: flex;
-    justify-content: flex-start; /* ← теперь слева */
+    justify-content: flex-start;
     gap: 12px;
     margin-top: 20px;
 }
@@ -158,8 +158,8 @@
 }
 
 .tile-fixed {
-    background: #dcfce7 !important;        /* зелёный фон */
-    border: 1px solid #1e293b !important;  /* обычная тёмная рамка */
+    background: #dcfce7 !important;
+    border: 1px solid #1e293b !important;
     color: #166534;
 }
 
@@ -181,7 +181,7 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 3000; /* выше всего остального */
+    z-index: 3000;
 }
 
 .testrun-confirm-panel {

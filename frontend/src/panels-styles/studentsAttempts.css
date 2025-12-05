@@ -21,7 +21,6 @@
     transition: 0.2s ease;
 }
 
-/* подсветка выбранной (best/last) попытки */
 .sta-highlight {
     background-color: #ecfdf5;
     border-color: #16a34a;
@@ -35,7 +34,6 @@
     font-size: 14px;
 }
 
-/* точка-разделитель, как на вкладках */
 .sta-dot {
     opacity: 0.9;
     font-weight: bold;

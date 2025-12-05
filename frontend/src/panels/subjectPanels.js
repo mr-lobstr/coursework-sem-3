@@ -143,16 +143,27 @@ export function SubjectViewPanel({ item, onClose, onUpdated, readOnly = false })
                     </div>
                 )}
 
-                {confirmDelete && (
-                    <div className="entity-confirm">
-                        <p>Существуют связанные данные. Всё равно удалить?</p>
-                        <div className="entity-confirm-buttons">
-                            <button onClick={() => handleDelete('yes')} className="confirm-yes">
-                                Да
-                            </button>
-                            <button onClick={() => setConfirmDelete(false)} className="confirm-no">
-                                Нет
-                            </button>
+                {!readOnly && confirmDelete && (
+                    <div className="qdel-overlay">
+                        <div className="qdel-panel">
+                            <h3 className="qdel-title">Удалить c зависимостями?</h3>
+                            <p className="qdel-message">
+                                Есть связанные данные. Удалить принудительно?
+                            </p>
+                            <div className="qdel-actions">
+                                <button
+                                    className="qdel-btn qdel-confirm"
+                                    onClick={() => handleDelete('yes')}
+                                >
+                                    Да
+                                </button>
+                                <button
+                                    className="qdel-btn qdel-cancel"
+                                    onClick={() => setConfirmDelete(false)}
+                                >
+                                    Нет
+                                </button>
+                            </div>
                         </div>
                     </div>
                 )}

@@ -2,7 +2,7 @@ import axios from 'axios';
 
 export const createApi = () => {
     const api = axios.create({
-        baseURL: "http://localhost:10000",
+        baseURL: "/api",
         headers: {
             'Content-Type': 'application/json'
         },

@@ -38,7 +38,6 @@ export default function StudentPage() {
     const [selectedSubject, setSelectedSubject] = useState(null);
     const [selectedTeacher, setSelectedTeacher] = useState(null);
 
-    // === LOAD CURRENT SEMESTER ===
     useEffect(() => {
         if (!user) return;
 
@@ -59,7 +58,6 @@ export default function StudentPage() {
         load();
     }, [user]);
 
-    // === LOAD COURSES AND METADATA (SUBJECTS / AUTHORS) ===
     useEffect(() => {
         if (!selectedSemester) return;
 
@@ -72,7 +70,6 @@ export default function StudentPage() {
                 const subjMap = {};
                 const authorMap = {};
 
-                // точно как на TeacherPage
                 for (const c of list) {
                     if (c.subject_id && !subjMap[c.subject_id]) {
                         subjMap[c.subject_id] = await getSubjectById(c.subject_id);
@@ -96,7 +93,6 @@ export default function StudentPage() {
         loadCourses();
     }, [selectedSemester]);
 
-    // === FILTERED LIST ===
     const filtered = useMemo(() => {
         return courses.filter(c =>
             !search || c.name.toLowerCase().includes(search.toLowerCase())
@@ -133,7 +129,6 @@ export default function StudentPage() {
                 />
             )}
 
-            {/* SEMESTER TABS */}
             <div className="student-semester-tabs">
                 {semesterList.map(sem => {
                     const isCurrent = sem === currentSemester;
@@ -155,7 +150,6 @@ export default function StudentPage() {
                 })}
             </div>
 
-            {/* SEARCH */}
             <input
                 type="text"
                 className="student-search"
@@ -164,7 +158,6 @@ export default function StudentPage() {
                 onChange={e => setSearch(e.target.value)}
             />
 
-            {/* MAIN LIST PANEL */}
             <CourseListPanel
                 courses={filtered}
                 subjects={subjects}
@@ -177,7 +170,6 @@ export default function StudentPage() {
                 onOpenAuthor={openAuthor}
             />
 
-            {/* SUBJECT VIEW */}
             {selectedSubject && (
                 <SubjectViewPanel
                     item={selectedSubject}
@@ -186,7 +178,6 @@ export default function StudentPage() {
                 />
             )}
 
-            {/* TEACHER VIEW */}
             {selectedTeacher && (
                 <TeacherViewPanel
                     item={selectedTeacher}

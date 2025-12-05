@@ -2,9 +2,7 @@ import { createApi } from "./api";
 
 const api = createApi();
 
-/**
- * Получить список всех вопросов теста
- */
+
 export const getQuestionsByTest = async (courseId, testId) => {
     try {
         const res = await api.get(
@@ -17,9 +15,7 @@ export const getQuestionsByTest = async (courseId, testId) => {
     }
 };
 
-/**
- * Получить один вопрос по ID
- */
+
 export const getQuestionById = async (courseId, testId, questionId) => {
     try {
         const res = await api.get(
@@ -35,9 +31,7 @@ export const getQuestionById = async (courseId, testId, questionId) => {
     }
 };
 
-/**
- * Создать новый вопрос
- */
+
 export const createQuestion = async (courseId, testId, questionData) => {
     try {
         const res = await api.post(
@@ -51,9 +45,7 @@ export const createQuestion = async (courseId, testId, questionData) => {
     }
 };
 
-/**
- * Обновить существующий вопрос
- */
+
 export const updateQuestion = async (courseId, testId, questionId, questionData) => {
     try {
         const res = await api.put(
@@ -67,9 +59,7 @@ export const updateQuestion = async (courseId, testId, questionId, questionData)
     }
 };
 
-/**
- * Удалить вопрос
- */
+
 export const deleteQuestion = async (courseId, testId, questionId, cascade = "no") => {
     try {
         await api.delete(
@@ -81,10 +71,7 @@ export const deleteQuestion = async (courseId, testId, questionId, cascade = "no
     }
 };
 
-/**
- * Изменить порядок вопросов (назначить номера)
- * orderArray = [{ question_id, number }, ...]
- */
+
 export const reorderQuestions = async (courseId, testId, orderArray) => {
     try {
         await api.post(

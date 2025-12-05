@@ -14,7 +14,7 @@ html, body {
   padding: 24px;
   background-color: #f9fafb;
   box-sizing: border-box;
-  overflow: hidden; /* важно */
+  overflow: hidden;
 }
 
 .login-panel {

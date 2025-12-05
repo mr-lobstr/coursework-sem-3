@@ -302,7 +302,7 @@ export function TeacherViewPanel({ item, onClose, onUpdated, readOnly = false })
                     </div>
                 )}
 
-                {confirmDelete && (
+                {/* {confirmDelete && (
                     <div className="entity-confirm">
                         <p>Существуют связанные записи. Удалить преподавателя?</p>
                         <div className="entity-confirm-buttons">
@@ -312,6 +312,31 @@ export function TeacherViewPanel({ item, onClose, onUpdated, readOnly = false })
                             <button className="confirm-no" onClick={() => setConfirmDelete(false)}>
                                 Нет
                             </button>
+                        </div>
+                    </div>
+                )} */}
+
+                {!readOnly && confirmDelete && (
+                    <div className="qdel-overlay">
+                        <div className="qdel-panel">
+                            <h3 className="qdel-title">Удалить c зависимостями?</h3>
+                            <p className="qdel-message">
+                                Есть связанные данные. Удалить принудительно?
+                            </p>
+                            <div className="qdel-actions">
+                                <button
+                                    className="qdel-btn qdel-confirm"
+                                    onClick={() => handleDelete('yes')}
+                                >
+                                    Да
+                                </button>
+                                <button
+                                    className="qdel-btn qdel-cancel"
+                                    onClick={() => setConfirmDelete(false)}
+                                >
+                                    Нет
+                                </button>
+                            </div>
                         </div>
                     </div>
                 )}

@@ -6,9 +6,9 @@
     justify-content: center;
     align-items: center;
 
-    z-index: 1500; /* чтобы быть поверх контента */
+    z-index: 1500;
 
-    pointer-events: none; /* клики проходят сквозь */
+    pointer-events: none;
 }
 
 .loading-inner {

@@ -6,16 +6,14 @@
     box-sizing: border-box;
 }
 
-/* HEADER (стрелка + название + экшены) */
 .course-header-row {
     display: flex;
     align-items: center;
     gap: 16px;
-    margin-bottom: 0; /* мета сама даст нужный отступ */
+    margin-bottom: 0; 
 }
 
 
-/* Стрелка назад */
 .course-back-btn {
     background: none;
     border: none;
@@ -31,7 +29,6 @@
     color: #1e40af;
 }
 
-/* Название курса — всегда строго слева */
 .course-header-text {
     display: flex;
     flex-direction: column;
@@ -161,7 +158,6 @@
     flex-direction: column;
 }
 
-/* BLOCK */
 .course-block {
     background: #ffffff;
     border-radius: 10px;
@@ -174,8 +170,8 @@
 .block-title-row {
     display: flex;
     align-items: center;
-    justify-content: flex-start; /* ← ключ */
-    gap: 10px; /* расстояние между текстом и + */
+    justify-content: flex-start; 
+    gap: 10px; 
 }
 
 .mini-add-btn {
@@ -197,7 +193,6 @@
     background: #1e40af;
 }
 
-/* TAGS */
 .course-tags {
     display: flex;
     flex-wrap: wrap;
@@ -242,14 +237,12 @@
     color: #991b1b;
 }
 
-/* DESCRIPTION */
 .course-description {
     color: #374151;
     white-space: pre-wrap;
     font-size: 14px;
 }
 
-/* TESTS */
 .course-tests-section {
     margin-top: 32px;
 }

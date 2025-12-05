@@ -8,7 +8,7 @@ export const createAttempt = async (courseId, testId, body = {}) => {
             `/courses/${courseId}/tests/${testId}/attempts`,
             body
         );
-        return res.data;  // новый объект попытки
+        return res.data;  
     } catch (err) {
         console.error("Ошибка создания попытки:", err.message);
         throw new Error("Не удалось создать попытку");

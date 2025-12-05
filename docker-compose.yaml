@@ -12,7 +12,7 @@ services:
         build: ./backend
         command: ["./backend", "./config.json"]
         volumes:
-            - config.json:/app/config.json
+            - ./backend/config.json:/app/config.json
         logging:
             driver: "local"
         networks:
@@ -25,10 +25,13 @@ services:
         image: testing_system_frontend_image:1
         container_name: frontend
         build: ./frontend
+        volumes:
+            - ./certs:/etc/nginx/certs:ro
         networks:
             - frontend_net
         ports:
             - "8080:80"
+            - "8443:443"
         depends_on:
             - backend
 

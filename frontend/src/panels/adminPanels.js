@@ -194,7 +194,7 @@ export function AdminViewPanel({ item, onClose, onUpdated, readOnly = false }) {
                     </div>
                 )}
 
-                {!readOnly && confirmDelete && (
+                {/* {!readOnly && confirmDelete && (
                     <div className="entity-confirm">
                         <p>Удалить администратора?</p>
                         <div className="entity-confirm-buttons">
@@ -204,6 +204,31 @@ export function AdminViewPanel({ item, onClose, onUpdated, readOnly = false }) {
                             <button onClick={() => setConfirmDelete(false)} className="confirm-no">
                                 Нет
                             </button>
+                        </div>
+                    </div>
+                )} */}
+
+                {!readOnly && confirmDelete && (
+                    <div className="qdel-overlay">
+                        <div className="qdel-panel">
+                            <h3 className="qdel-title">Удалить c зависимостями?</h3>
+                            <p className="qdel-message">
+                                Есть связанные данные. Удалить принудительно?
+                            </p>
+                            <div className="qdel-actions">
+                                <button
+                                    className="qdel-btn qdel-confirm"
+                                    onClick={() => handleDelete('yes')}
+                                >
+                                    Да
+                                </button>
+                                <button
+                                    className="qdel-btn qdel-cancel"
+                                    onClick={() => setConfirmDelete(false)}
+                                >
+                                    Нет
+                                </button>
+                            </div>
                         </div>
                     </div>
                 )}

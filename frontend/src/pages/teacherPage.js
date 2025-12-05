@@ -79,7 +79,6 @@ export default function TeacherPage() {
     return (
         <div className="courses-container">
 
-            {/* HEADER */}
             <div className="courses-header">
                 <h2>Мои курсы</h2>
 
@@ -91,7 +90,6 @@ export default function TeacherPage() {
                 </button>
             </div>
 
-            {/* CONTROLS — остаются здесь */}
             <div className="courses-controls">
 
                 <input
@@ -129,7 +127,6 @@ export default function TeacherPage() {
                 </select>
             </div>
 
-            {/* MAIN LIST PANEL */}
             {loading ? (
                 <div>Загрузка...</div>
             ) : (
@@ -146,7 +143,6 @@ export default function TeacherPage() {
                 />
             )}
 
-            {/* SUBJECT VIEW */}
             {selectedSubject && (
                 <SubjectViewPanel
                     item={selectedSubject}
@@ -155,7 +151,6 @@ export default function TeacherPage() {
                 />
             )}
 
-            {/* TEACHER VIEW */}
             {selectedTeacher && (
                 <TeacherViewPanel
                     item={selectedTeacher}
@@ -164,7 +159,6 @@ export default function TeacherPage() {
                 />
             )}
 
-            {/* CREATE COURSE */}
             {showCreatePanel && (
                 <CourseEditPanel
                     onClose={() => setShowCreatePanel(false)}
@@ -175,7 +169,6 @@ export default function TeacherPage() {
                 />
             )}
 
-            {/* ERRORS */}
             {error && (
                 <ErrorMessage
                     message={error}
