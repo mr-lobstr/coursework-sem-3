@@ -11,8 +11,19 @@ export default function PasswordChange() {
     const [password2, setPassword2] = useState('');
     const [error, setError] = useState(null);
 
-    const { user } = useAuth();
+    const { user, setUser } = useAuth();
     const navigate = useNavigate();
+
+    const old_status = user.password_status;
+
+    const validatePassword = (pwd) => {
+        return (
+            pwd.length >= 8 &&
+            /[A-Za-zА-Яа-я]/.test(pwd) &&
+            /\d/.test(pwd) &&
+            /[!@_$=+-]/.test(pwd)
+        );
+    };
 
     const handleSubmit = async e => {
         e.preventDefault();
@@ -20,9 +31,30 @@ export default function PasswordChange() {
             setError('Пароли не совпадают');
             return;
         }
+
+        if (!validatePassword(password1)) {
+            setError(
+                'Требования к паролю:\n' +
+                ' - минимум 8 символов;\n' +
+                ' - содержит буквы (A-Z/А-Я);\n' +
+                ' - содержит цифры;\n' +
+                ' - содержит спецсимволы (!@_$=+-).'
+            );
+            return;
+        }
+
         try {
             await changePassword(user.id, { password: password1 });
-            navigate('/');
+
+            const updatedUser = { ...user, password_status: 'set_user' };
+            localStorage.setItem('user', JSON.stringify(updatedUser));
+            setUser(updatedUser);
+
+            if (old_status !== 'set_user') {
+                navigate("/");
+            } else {
+                navigate(-1);
+            }
         } catch (err) {
             setError(err.message || 'Ошибка изменения пароля');
         }

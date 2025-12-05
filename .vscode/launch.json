@@ -6,7 +6,7 @@
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/backend/backend",
-            "args": [],
+            "args": ["../config.json"],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}/backend",
             "environment": [],

@@ -144,7 +144,7 @@ void App::init() {
 
     auto root = User
         {
-            config_.at("app").at("default_admin")
+            config_.at("default_admin")
         }
         .role(Role::admin)
         .passwordStatus("set_admin")

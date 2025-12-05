@@ -168,7 +168,6 @@ export default function TestRunPage() {
     return (
         <div className="questions-container">
 
-            {/* Верхняя строка */}
             <div className="questions-tiles-row" style={{ alignItems: "center" }}>
                 <div className="questions-title-run">{test.name}</div>
 
@@ -199,7 +198,7 @@ export default function TestRunPage() {
                                 }
                                 onClick={() => setActiveIndex(i)}
                             >
-                                {q.number != null ? q.number : "?"}
+                                {i + 1}
                             </div>
                         );
                     })}
@@ -330,17 +329,19 @@ export default function TestRunPage() {
 }
 
 function normalizeSpec(raw) {
-    if (!raw) {
-        return {
-            choice_answers: [],
-            hint: "",
-            minus_for_incorrect: false,
-            result_may_negative: false,
-            limited_responses: false,
+    const default_ = {
+        choice_answers: [],
+        hint: "",
+        minus_for_incorrect: false,
+        result_may_negative: false,
+        limited_responses: false,
 
-            hint_mode: null,
-            score_mode: null
-        };
+        hint_mode: null,
+        score_mode: null
+    };
+
+    if (!raw) {
+        return default_;
     }
     try {
         const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
@@ -350,28 +351,9 @@ function normalizeSpec(raw) {
             minus_for_incorrect: !!obj.minus_for_incorrect,
             result_may_negative: !!obj.result_may_negative,
             limited_responses: !!obj.limited_responses,
-
-            hint_mode:
-                obj.hint_mode === "manual" || obj.hint_mode === "auto"
-                    ? obj.hint_mode
-                    : null,
-
-            score_mode:
-                obj.score_mode === "manual" || obj.score_mode === "auto"
-                    ? obj.score_mode
-                    : null
         };
     } catch {
-        return {
-            choice_answers: [],
-            hint: "",
-            minus_for_incorrect: false,
-            result_may_negative: false,
-            limited_responses: false,
-
-            hint_mode: null,
-            score_mode: null
-        };
+        return default_;
     }
 }
 
@@ -381,29 +363,11 @@ function buildOrderedQuestions(arr) {
         .sort((a, b) => a.number - b.number);
 
     const unnumbered = arr.filter(q => q.number == null);
-    shuffleArray(unnumbered);
 
-    const maxNumber = numbered.length
-        ? Math.max(...numbered.map(q => q.number))
-        : 0;
-
-    const result = [];
-
-    for (let num = 1; num <= maxNumber; num++) {
-        const q = numbered.find(x => x.number === num);
-        if (q) {
-            result.push(q);
-        } else if (unnumbered.length) {
-            result.push(unnumbered.shift());
-        }
-    }
-
-    return [...result, ...unnumbered];
-}
-
-function shuffleArray(a) {
-    for (let i = a.length - 1; i > 0; i--) {
+    for (let i = unnumbered.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [a[i], a[j]] = [a[j], a[i]];
+        [unnumbered[i], unnumbered[j]] = [unnumbered[j], unnumbered[i]];
     }
+
+    return [...numbered, ...unnumbered];
 }

@@ -31,6 +31,16 @@ export function TestQuestions({ courseId, testId, testName, canEdit }) {
         loadQuestions();
     }, [testId, courseId]);
 
+    const setActive = (index = null) => {
+        if (index !==  null) {
+            localStorage.setItem('active_question', index);
+            setActiveIndex(index);
+        } else {
+            const stored = localStorage.getItem('active_question');
+            setActiveIndex(stored ? JSON.parse(stored) : 0);
+        }
+    };
+
     const loadQuestions = async () => {
         setLoading(true);
         try {
@@ -45,7 +55,7 @@ export function TestQuestions({ courseId, testId, testName, canEdit }) {
 
             const sorted = sortQuestions(normalized);
             setQuestions(sorted);
-            setActiveIndex(sorted.length ? 0 : 0);
+            setActive();
             setError(null);
         } catch (e) {
             console.error(e);
@@ -76,7 +86,7 @@ export function TestQuestions({ courseId, testId, testName, canEdit }) {
 
         const id = active?.id;
         const newIndex = sorted.findIndex(q => q.id === id);
-        if (newIndex !== -1) setActiveIndex(newIndex);
+        if (newIndex !== -1) setActive(newIndex);
 
         await syncOrder(sorted);
     };
@@ -100,6 +110,7 @@ export function TestQuestions({ courseId, testId, testName, canEdit }) {
                     ...data,
                     test_id: testId
                 });
+                setActive(questions.length);
             } else if (panelMode === "edit") {
                 await updateQuestion(
                     courseId,
@@ -225,7 +236,7 @@ export function TestQuestions({ courseId, testId, testName, canEdit }) {
                     (isNumbered ? "tile-fixed" : "tile-floating") +
                     (index === activeIndex ? " tile-active" : "")
                 }
-                onClick={() => setActiveIndex(index)}
+                onClick={() => setActive(index)}
             >
                 {label}
             </div>
@@ -406,31 +417,26 @@ function QuestionEditPanel({
     onSave,
     onCancel
 }) {
-    /* ==== INITIAL VALUES ==== */
     const initialSpec = normalizeSpec(question?.specification);
     const initialRight = normalizeRight(question?.right_answer);
 
     const [text, setText] = useState(question?.text || "");
 
-    /* Подсказка — ТЕПЕРЬ ИЗ specification */
     const [hintMode, setHintMode] = useState(
         initialSpec.hint_mode ??
         (initialSpec.hint ? "manual" : "auto")
     );
     const [hint, setHint] = useState(initialSpec.hint || "");
 
-    /* Подсчёт баллов — ТЕПЕРЬ ИЗ specification */
     const [scoreMode, setScoreMode] = useState(
         initialSpec.score_mode ?? "auto"
     );
     const [manualScore, setManualScore] = useState(question?.max_points ?? 1);
 
-    /* Опции */
     const [minusIncorrect, setMinusIncorrect] = useState(initialSpec.minus_for_incorrect);
     const [resultMayNegative, setResultMayNegative] = useState(initialSpec.result_may_negative);
     const [limitedResponses, setLimitedResponses] = useState(initialSpec.limited_responses);
 
-    /* Ответы */
     const [answers, setAnswers] = useState(
         initialSpec.choice_answers.length ? initialSpec.choice_answers : [""]
     );
@@ -508,7 +514,6 @@ function QuestionEditPanel({
             result_may_negative: resultMayNegative,
             limited_responses: limitedResponses,
 
-            // новое
             hint_mode: hintMode,
             score_mode: scoreMode
         };

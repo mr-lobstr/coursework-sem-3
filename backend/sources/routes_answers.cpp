@@ -27,8 +27,8 @@ ROUTE(POST, "/courses/:course_id/tests/:test_id/answers")
 
             auto attempts = Attempts{txn}
                 .select()
-                .where("test_id = $1 AND finish is NULL")
-                (testId);
+                .where("test_id = $1 AND student_id = $2 AND finish is NULL")
+                (testId, studentId);
 
             if (attempts.empty()) {
                 throw NotFound{"no attempts started"};

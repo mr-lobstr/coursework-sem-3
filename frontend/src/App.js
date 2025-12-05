@@ -36,7 +36,7 @@ function AppRoutes() {
 
     useEffect(() => {
         if (user && user.password_status !== 'set_user') {
-            navigate('/password-change', { replace: true });
+            navigate('/password-change');
         }
     }, [user, navigate]);
 

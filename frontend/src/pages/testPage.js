@@ -18,7 +18,7 @@ import { getStudentTestAttempts } from '../api/students';
 import { getStudentResults } from '../api/results';
 
 import { TestEditPanel, TestInfo, TestResults } from '../panels/testPanels';
-import { TestQuestions} from '../panels/questionPanels';
+import { TestQuestions } from '../panels/questionPanels';
 import { StudentTestStatusPanel, StudentAttemptsPanel } from '../panels/studentPanels';
 
 import ErrorMessage from '../components/errorMessage';
@@ -46,18 +46,17 @@ export default function TestPage() {
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [confirmDelete, setConfirmDelete] = useState(false);
 
     const [showEditPanel, setShowEditPanel] = useState(false);
 
     const basePath = `/teacher-page/courses/${course_id}/tests/${test_id}`;
 
-    /* === ROLE LOGIC === */
     const isTeacher = roles?.teacher && userRoleIs(roles.teacher);
     const isStudent = roles?.student && userRoleIs(roles.student);
 
     const isAuthorTeacher = author && user && user.id === author.id;
 
-    /* === LOAD DATA === */
     const loadData = async () => {
         try {
             const t = await getTestById(test_id);
@@ -96,21 +95,21 @@ export default function TestPage() {
 
     if (loading || !test) return null;
 
-    const handleDelete = async () => {
+    const handleDelete = async (cascade='no') => {
         try {
-            await deleteTest(test.course_id, test.id);
+            await deleteTest(test.course_id, test.id, cascade);
             navigate(`/teacher-page/courses/${test.course_id}`);
         } catch {
             setError('Ошибка удаления теста');
+            setConfirmDelete(true);
         }
     };
 
-    /* === BACK ROUTE === */
     const backRoute = `/teacher-page/courses/${course_id}`;
+
     return (
         <div className="test-page">
 
-            {/* HEADER */}
             <div className="test-header-top">
 
                 <button
@@ -122,8 +121,7 @@ export default function TestPage() {
 
                 <h1 className="test-title">{test.name}</h1>
 
-                {/* BUTTONS ONLY FOR AUTHOR (TEACHER) */}
-                {(isTeacher && isAuthorTeacher) && (
+                {(isTeacher && isAuthorTeacher && activeTab === 'test') && (
                     <div className="test-header-actions">
                         <button
                             className="test-edit-btn-blue"
@@ -134,7 +132,7 @@ export default function TestPage() {
 
                         <button
                             className="test-delete-btn"
-                            onClick={handleDelete}
+                            onClick={() => handleDelete(true)}
                         >
                             Удалить
                         </button>
@@ -142,10 +140,8 @@ export default function TestPage() {
                 )}
             </div>
 
-            {/* TABS */}
             <div className="test-tabs">
 
-                {/* TAB: TEST — общая */}
                 <Link
                     to={`${basePath}?tab=test`}
                     className={'admin-tab' + (activeTab === 'test' ? ' active' : '')}
@@ -155,7 +151,6 @@ export default function TestPage() {
 
                 <div className="admin-tab-separator">•</div>
 
-                {/* QUESTIONS ONLY TEACHER */}
                 {isTeacher && (
                     <>
                         <Link
@@ -168,40 +163,36 @@ export default function TestPage() {
                     </>
                 )}
 
-                {/* RESULTS — both */}
                 <Link
                     to={`${basePath}?tab=results`}
                     className={'admin-tab' + (activeTab === 'results' ? ' active' : '')}
                 >
-                    Попытки
+                    {isTeacher ? "Результаты" : "Попытки"}
                 </Link>
             </div>
 
-            {error && (
+            {error && !confirmDelete && (
                 <ErrorMessage
                     message={error}
                     onClose={() => setError(null)}
                 />
             )}
 
-            {/* === CONTENT === */}
             {activeTab === 'test' && (
                 <>
                     <TestInfo test={test} author={author} course={course} />
 
-                    {/* === STUDENT PANEL === */}
                     {user.role_id === roles?.student?.id && (
                         <StudentTestStatusPanel
                             test={test}
-                            attemptsInfo={attemptsInfo}      // что ты уже загружаешь
-                            result={studentResult}          // getStudentResults
+                            attemptsInfo={attemptsInfo}
+                            result={studentResult}
                             onStart={() => navigate(`/teacher-page/courses/${course_id}/tests/${test_id}/run`)}
                         />
                     )}
                 </>
             )}
 
-            {/* QUESTIONS ONLY TEACHER */}
             {activeTab === 'questions' && isTeacher && (
                 <TestQuestions
                     testId={test.id}
@@ -211,7 +202,6 @@ export default function TestPage() {
                 />
             )}
 
-            {/* RESULTS — пока заглушка */}
             {activeTab === 'results' && (
                 <>
                     {activeTab === "results" && (
@@ -245,6 +235,31 @@ export default function TestPage() {
                         loadData();
                     }}
                 />
+            )}
+
+            {confirmDelete && (
+                <div className="qdel-overlay">
+                    <div className="qdel-panel">
+                        <h3 className="qdel-title">Удалить c зависимостями?</h3>
+                        <p className="qdel-message">
+                            Есть связанные данные. Удалить принудительно?
+                        </p>
+                        <div className="qdel-actions">
+                            <button
+                                className="qdel-btn qdel-confirm"
+                                onClick={() => handleDelete('yes')}
+                            >
+                                Да
+                            </button>
+                            <button
+                                className="qdel-btn qdel-cancel"
+                                onClick={() => setConfirmDelete(false)}
+                            >
+                                Нет
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

@@ -46,7 +46,7 @@ try {
     createListener();
     signalsAwaiting();
     threadsRun();
-} catch(sys_error const& e) {
+}  catch(sys_error const& e) {
     log("system error: %s", e.what());
 } catch(exception const& e) {
     log("error: %s", e.what());

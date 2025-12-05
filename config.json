@@ -1,6 +1,6 @@
 {
     "backend": {
-        "database": {
+        "database_connection": {
             "name": "test9",
             "host": "localhost"
         }

@@ -43,9 +43,9 @@ export const updateTest = async (courseId, testId, data) => {
     }
 };
 
-export const deleteTest = async (courseId, testId) => {
+export const deleteTest = async (courseId, testId, cascade) => {
     try {
-        const response = await api.delete(`/courses/${courseId}/tests/${testId}`);
+        const response = await api.delete(`/courses/${courseId}/tests/${testId}?cascade=${cascade}`);
         return response.data;
     } catch (err) {
         console.error('Ошибка удаления теста:', err.message);

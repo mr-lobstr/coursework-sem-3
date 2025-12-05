@@ -56,14 +56,12 @@ export default function CoursePage() {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [error, setError] = useState(null);
 
-    /* === ROLE LOGIC === */
     const isTeacher = roles?.teacher && userRoleIs(roles.teacher);
     const isStudent = roles?.student && userRoleIs(roles.student);
 
     const isAuthorTeacher = user?.id === course?.author_id;
     const isTeacherOfCourse = teachers.some(t => t.id === user.id);
 
-    /* === LOAD DATA === */
     const loadData = async () => {
         try {
             const c = await getCourseById(id);
@@ -86,7 +84,6 @@ export default function CoursePage() {
         loadData();
     }, [id]);
 
-    /* === ACTIONS === */
     const handleDelete = async (cascade = 'no') => {
         try {
             await deleteCourse(id, cascade);
@@ -147,7 +144,6 @@ export default function CoursePage() {
 
     if (!course) return null;
 
-    /* === BACK BUTTON TARGET === */
     const backRoute = isTeacher ? '/teacher-page/courses' : '/student-page';
 
     return (
@@ -177,7 +173,6 @@ export default function CoursePage() {
                 )}
             </div>
 
-            {/* META */}
             <div className="course-meta">
                 <div className="course-meta-line">
                     {subject ? (
@@ -197,19 +192,33 @@ export default function CoursePage() {
 
 
             {error && !confirmDelete && (
-                <ErrorMessage message={error} onClose={() => setError(null)} />
+                <ErrorMessage
+                    message={error}
+                    onClose={() => setError(null)}
+                />
             )}
 
             {confirmDelete && (
-                <div className="course-confirm">
-                    <p>Есть связанные данные. Удалить принудительно?</p>
-                    <div className="course-confirm-buttons">
-                        <button onClick={() => handleDelete('yes')} className="confirm-yes">
-                            Да
-                        </button>
-                        <button onClick={() => setConfirmDelete(false)} className="confirm-no">
-                            Нет
-                        </button>
+                <div className="qdel-overlay">
+                    <div className="qdel-panel">
+                        <h3 className="qdel-title">Удалить c зависимостями?</h3>
+                        <p className="qdel-message">
+                            Есть связанные данные. Удалить принудительно?
+                        </p>
+                        <div className="qdel-actions">
+                            <button
+                                className="qdel-btn qdel-confirm"
+                                onClick={() => handleDelete('yes')}
+                            >
+                                Да
+                            </button>
+                            <button
+                                className="qdel-btn qdel-cancel"
+                                onClick={() => setConfirmDelete(false)}
+                            >
+                                Нет
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}
@@ -218,7 +227,6 @@ export default function CoursePage() {
 
                 <div className="course-left-column">
 
-                    {/* === TEACHERS === */}
                     <div className="course-block">
                         <div className="block-title-row">
                             <h3>Преподаватели</h3>
@@ -266,7 +274,6 @@ export default function CoursePage() {
                     </div>
 
 
-                    {/* === GROUPS === */}
                     <div className="course-block">
                         <div className="block-title-row">
                             <h3>Группы</h3>
@@ -312,7 +319,6 @@ export default function CoursePage() {
                     </div>
                 </div>
 
-                {/* RIGHT COLUMN */}
                 <div className="course-right-column">
                     <div className="course-block">
                         <h3>Описание курса</h3>
@@ -323,7 +329,6 @@ export default function CoursePage() {
                 </div>
             </div>
 
-            {/* === TESTS === */}
             <div className="course-tests-section">
 
                 <div className="tests-header-row">
@@ -357,7 +362,6 @@ export default function CoursePage() {
                 )}
             </div>
 
-            {/* ==== PANELS ==== */}
 
             {showEdit && (
                 <CourseEditPanel

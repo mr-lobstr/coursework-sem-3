@@ -35,7 +35,7 @@ string accessToken(User const& user, string const& secret) {
         .sign(jwt::algorithm::hs256{secret});
 
     return (
-        "access_token=%s; HttpOnly; Path=/; SameSite=Lax; Secure"_fmt % token
+        "access_token=%s; HttpOnly; Path=/; SameSite=None; Secure"_fmt % token
     ).str();
 }
 
@@ -53,7 +53,7 @@ string refreshToken(User const& user, string const& secret) {
         .sign(jwt::algorithm::hs256{secret});
 
     return (
-        "refresh_token=%s; HttpOnly; Path=/; SameSite=Lax; Secure"_fmt % token
+        "refresh_token=%s; HttpOnly; Path=/; SameSite=None; Secure"_fmt % token
     ).str();
 }
 }
